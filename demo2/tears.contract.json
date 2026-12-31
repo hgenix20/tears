@@ -1,0 +1,7 @@
+{
+  "assumptions": ["triple is unsigned multiplication by three"],
+  "requirements": [
+    { "id": "R1", "test": "triples" },
+    { "id": "R2", "test": "this test does not exist" }
+  ]
+}

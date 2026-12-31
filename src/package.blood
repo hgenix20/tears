@@ -1,0 +1,12 @@
+/// Tears: the contract-and-evidence layer for AI changes to Blood.
+///
+/// Capabilities are deliberately narrow. `.Net` is NOT granted, so no Tears code can
+/// reach the network; the default-deny policy is enforced by the capability system,
+/// not by convention.
+Package {
+    name: "tears"
+    version: "0.0.1"
+    entry: "tears.main"
+    caps: [.Fs, .Process, .Stdio, .Env]
+    test_caps: [.Fs, .Process, .Stdio, .Env]
+}

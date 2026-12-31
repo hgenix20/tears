@@ -1,0 +1,76 @@
+namespace tears
+
+fn rule(move h: str, move pos: Vec<str>, move neg: Vec<str>) -> Rule {
+    Rule { head: h, pos: pos, neg: neg }
+}
+
+test "fact yields one stable model" {
+    let p = Vec.new<Rule>()
+    p.push(rule("a", Vec.new<str>(), Vec.new<str>()))
+    let m = stable_models(p)
+    assert m.len() == 1
+    let m0 = m[0]
+    assert has(m0, "a")
+}
+
+test "rule chains derive" {
+    let p = Vec.new<Rule>()
+    p.push(rule("a", Vec.new<str>(), Vec.new<str>()))
+    p.push(rule("b", [ "a" ].to_vec(), Vec.new<str>()))
+    let m = stable_models(p)
+    assert m.len() == 1
+    let m0 = m[0]
+    assert has(m0, "a")
+    assert has(m0, "b")
+}
+
+test "constraint blocks its body" {
+    let p = Vec.new<Rule>()
+    p.push(rule("a", Vec.new<str>(), Vec.new<str>()))
+    p.push(rule("", [ "a" ].to_vec(), Vec.new<str>()))
+    assert stable_models(p).len() == 0
+}
+
+test "unsupported body yields empty model" {
+    let p = Vec.new<Rule>()
+    p.push(rule("b", [ "c" ].to_vec(), Vec.new<str>()))
+    let m = stable_models(p)
+    assert m.len() == 1
+    assert m[0].len() == 0
+}
+
+test "mutual negation has two stable models" {
+    let p = Vec.new<Rule>()
+    p.push(rule("a", Vec.new<str>(), [ "b" ].to_vec()))
+    p.push(rule("b", Vec.new<str>(), [ "a" ].to_vec()))
+    let m = stable_models(p)
+    assert m.len() == 2
+}
+
+test "parse fact and rule" {
+    let r = parse("a.\nb :- a.\n")?
+    assert r.len() == 2
+    assert r[0].head == "a"
+    assert r[1].head == "b"
+    assert r[1].pos.len() == 1
+    assert r[1].pos[0] == "a"
+}
+
+test "parse negation and constraint" {
+    let r = parse("a :- not b.\n:- a, not b.\n")?
+    assert r.len() == 2
+    assert r[0].neg.len() == 1
+    assert r[0].neg[0] == "b"
+    assert r[1].head == ""
+    assert r[1].pos.len() == 1
+    assert r[1].neg.len() == 1
+}
+
+test "parse then stable models" {
+    let p = parse("a.\nb :- a.\n")?
+    let m = stable_models(p)
+    assert m.len() == 1
+    let m0 = m[0]
+    assert has(m0, "a")
+    assert has(m0, "b")
+}

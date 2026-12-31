@@ -1,0 +1,7 @@
+Package {
+    name: "demo2"
+    version: "0.1.0"
+    entry: "demo2.main"
+    caps: [.Stdio]
+    test_caps: [.Stdio]
+}

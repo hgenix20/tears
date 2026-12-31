@@ -1,0 +1,150 @@
+namespace tears
+
+fn contains_model(hay: Vec<Vec<str>>, m: Vec<str>) -> bool {
+    for h in hay {
+        if same_set(h, m) {
+            return true
+        }
+    }
+    false
+}
+
+@overflow(wrap)
+fn rnd(seed: u64) -> u64 {
+    seed * 6364136223846793005 + 1442695040888963407
+}
+
+test "solve_text parses and solves" {
+    let m = solve_text("a.\nb :- a.\n")?
+    assert m.len() == 1
+    let m0 = m[0]
+    assert has(m0, "a")
+    assert has(m0, "b")
+}
+
+test "solve_text of inconsistent program is empty" {
+    let m = solve_text(":- a.\na.\n")?
+    assert m.len() == 0
+}
+
+test "solve matches oracle on known programs" {
+    let p = Vec.new<Rule>()
+    p.push(Rule { head: "a", pos: Vec.new<str>(), neg: Vec.new<str>() })
+    p.push(Rule { head: "b", pos: ["a"].to_vec(), neg: Vec.new<str>() })
+    let s = solve(p.clone())
+    let o = stable_models(p)
+    assert s.len() == o.len()
+    for m in o {
+        assert contains_model(s, m)
+    }
+}
+
+test "solve mutual negation gives two models" {
+    let p = Vec.new<Rule>()
+    p.push(Rule { head: "a", pos: Vec.new<str>(), neg: ["b"].to_vec() })
+    p.push(Rule { head: "b", pos: Vec.new<str>(), neg: ["a"].to_vec() })
+    assert solve(p).len() == 2
+}
+
+test "solve constraint blocks" {
+    let p = Vec.new<Rule>()
+    p.push(Rule { head: "a", pos: Vec.new<str>(), neg: Vec.new<str>() })
+    p.push(Rule { head: "", pos: ["a"].to_vec(), neg: Vec.new<str>() })
+    assert solve(p).len() == 0
+}
+
+test "edge: empty program has the empty model" {
+    let p = Vec.new<Rule>()
+    assert stable_models(p).len() == 1
+    let s = solve(p)
+    assert s.len() == 1
+    assert s[0].len() == 0
+}
+
+test "edge: self negation has no model" {
+    let p = Vec.new<Rule>()
+    p.push(Rule { head: "a", pos: Vec.new<str>(), neg: ["a"].to_vec() })
+    assert stable_models(p).len() == 0
+    assert solve(p).len() == 0
+}
+
+test "edge: duplicate rules collapse" {
+    let p = Vec.new<Rule>()
+    p.push(Rule { head: "a", pos: Vec.new<str>(), neg: Vec.new<str>() })
+    p.push(Rule { head: "a", pos: Vec.new<str>(), neg: Vec.new<str>() })
+    assert stable_models(p).len() == 1
+    assert solve(p).len() == 1
+}
+
+test "solve matches oracle on larger random programs" {
+    let atoms = ["a", "b", "c", "d", "e"]
+    let seed = 99u64
+    for _i in 0..30 {
+        seed = srnd(seed)
+        let nr = (seed >> 33) % 6 + 2
+        let p = Vec.new<Rule>()
+        for _ in 0..nr {
+            seed = srnd(seed)
+            let head = if (seed >> 33) % 6 == 0 { "" } else { atoms[(seed >> 33) % 5].clone() }
+            seed = srnd(seed)
+            let npos = (seed >> 33) % 4
+            let pos = Vec.new<str>()
+            for _ in 0..npos {
+                seed = srnd(seed)
+                pos.push(atoms[(seed >> 33) % 5].clone())
+            }
+            seed = srnd(seed)
+            let nneg = (seed >> 33) % 3
+            let neg = Vec.new<str>()
+            for _ in 0..nneg {
+                seed = srnd(seed)
+                neg.push(atoms[(seed >> 33) % 5].clone())
+            }
+            p.push(Rule { head: head, pos: pos, neg: neg })
+        }
+        let s = solve(p.clone())
+        let o = stable_models(p)
+        assert s.len() == o.len()
+        for m in o {
+            assert contains_model(s, m)
+        }
+    }
+}
+
+test "solve matches oracle on random programs" {
+    let atoms = ["a", "b", "c"]
+    let seed = 1u64
+    for _i in 0..40 {
+        seed = rnd(seed)
+        let nr = (seed >> 33) % 5
+        let p = Vec.new<Rule>()
+        for _ in 0..nr {
+            seed = rnd(seed)
+            let head = if (seed >> 33) % 5 == 0 { "" } else { atoms[(seed >> 33) % 3].clone() }
+            seed = rnd(seed)
+            let npos = (seed >> 33) % 3
+            let pos = Vec.new<str>()
+            for _ in 0..npos {
+                seed = rnd(seed)
+                pos.push(atoms[(seed >> 33) % 3].clone())
+            }
+            seed = rnd(seed)
+            let nneg = (seed >> 33) % 2
+            let neg = Vec.new<str>()
+            for _ in 0..nneg {
+                seed = rnd(seed)
+                neg.push(atoms[(seed >> 33) % 3].clone())
+            }
+            p.push(Rule { head: head, pos: pos, neg: neg })
+        }
+        let s = solve(p.clone())
+        let o = stable_models(p)
+        assert s.len() == o.len()
+        for m in o {
+            assert contains_model(s, m)
+        }
+        for m in s {
+            assert contains_model(o, m)
+        }
+    }
+}

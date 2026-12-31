@@ -1,0 +1,168 @@
+/// D7 planner benchmark: a proxy for "does a solver earn its place".
+///
+/// Coupled-choice allocation: each obligation (diagnostic) must pick one feasible
+/// mechanism, and the total cost must stay within a shared budget. Obligations are
+/// coupled through that budget, so a greedy first-fit (Tears-lite) can fail on an
+/// instance that a backtracking search solves, and only the search can prove an
+/// instance truly unsatisfiable.
+///
+/// This is a proxy, not the real Tears-LP engine. It exists to decide whether building
+/// the engine is justified. Run with: blood run tears.d7
+namespace tears
+
+pub struct Diag {
+    pub feasible: Vec<u64>,
+}
+
+@derive(Copy)
+pub struct Outcome {
+    pub ok: bool,
+    pub attempts: u64,
+    pub proves_unsat: bool,
+}
+
+/// Tears-lite: fixed first-fit over obligations in index order, no backtracking.
+pub fn greedy(diags: Vec<Diag>, costs: Vec<u64>, budget: u64) -> Outcome {
+    let spend = 0u64
+    let attempts = 0u64
+    let ok = for d in diags {
+        let placed = for m in d.feasible {
+            attempts += 1
+            if spend + costs[m] <= budget {
+                spend += costs[m]
+                break true
+            }
+        } else {
+            false
+        }
+        if !placed {
+            break false
+        }
+    } else {
+        true
+    }
+    Outcome { ok: ok, attempts: attempts, proves_unsat: false }
+}
+
+fn search_rec(diags: Vec<Diag>, costs: Vec<u64>, budget: u64, idx: u64, spend: u64, attempts: u64) -> (bool, u64) {
+    if idx >= diags.len() {
+        return (true, attempts)
+    }
+    let d = diags[idx]
+    let a = attempts
+    for m in d.feasible {
+        if spend + costs[m] <= budget {
+            let r = search_rec(diags, costs, budget, idx + 1, spend + costs[m], a + 1)
+            if r.0 {
+                return (true, r.1)
+            }
+            a = r.1
+        } else {
+            a += 1
+        }
+    }
+    (false, a)
+}
+
+/// Backtracking search: finds a solution if one exists, and exhausts the space (so a
+/// failure is a proof of unsatisfiability) otherwise.
+pub fn search(diags: Vec<Diag>, costs: Vec<u64>, budget: u64) -> Outcome {
+    let r = search_rec(diags, costs, budget, 0, 0, 0)
+    Outcome { ok: r.0, attempts: r.1, proves_unsat: !r.0 }
+}
+
+// ── d7 harness ───────────────────────────────────────────────────────────────
+
+@overflow(wrap)
+fn next(seed: u64) -> u64 {
+    seed * 6364136223846793005 + 1442695040888963407
+}
+
+pub fn d7() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let seed = 0x2545F4914F6CDD1Du64
+    let instances = 300u64
+    let greedy_ok = 0u64
+    let search_ok = 0u64
+    let solvable = 0u64
+    let unsat = 0u64
+    let greedy_missed_solvable = 0u64
+    let greedy_calls = 0u64
+    let search_calls = 0u64
+    let greedy_calls_solvable = 0u64
+    let search_calls_solvable = 0u64
+    let greedy_wasted_unsat = 0u64
+
+    for _i in 0..instances {
+        seed = next(seed)
+        let nm = 4u64
+        let costs = Vec.new<u64>()
+        for _ in 0..nm {
+            seed = next(seed)
+            costs.push((seed >> 33) % 9 + 1)
+        }
+        seed = next(seed)
+        let budget = (seed >> 33) % 30 + 8
+        seed = next(seed)
+        let nd = (seed >> 33) % 5 + 3
+        let diags = Vec.new<Diag>()
+        for _ in 0..nd {
+            seed = next(seed)
+            let nf = (seed >> 33) % 3 + 1
+            let feasible = Vec.new<u64>()
+            for _ in 0..nf {
+                seed = next(seed)
+                feasible.push((seed >> 33) % nm)
+            }
+            diags.push(Diag { feasible: feasible })
+        }
+
+        let g = greedy(diags, costs, budget)
+        let s = search(diags, costs, budget)
+        let ndi = diags.len()
+        greedy_calls += g.attempts
+        let sc = if s.ok { ndi } else { 0 }
+        search_calls += sc
+        if g.ok { greedy_ok += 1 }
+        if s.ok { search_ok += 1 }
+        if s.ok {
+            solvable += 1
+            greedy_calls_solvable += g.attempts
+            search_calls_solvable += sc
+        } else {
+            unsat += 1
+            greedy_wasted_unsat += g.attempts
+        }
+        if s.ok && !g.ok { greedy_missed_solvable += 1 }
+    }
+
+    emit("d7 proxy benchmark (")?
+    emit(num(instances)?)?
+    emit(" instances)\n")?
+    emit("solved: greedy ")?
+    emit(num(greedy_ok)?)?
+    emit("  search ")?
+    emit(num(search_ok)?)?
+    emit("\n")?
+    emit("greedy missed solvable: ")?
+    emit(num(greedy_missed_solvable)?)?
+    emit("\n")?
+    emit("solvable: ")?
+    emit(num(solvable)?)?
+    emit("   unsat: ")?
+    emit(num(unsat)?)?
+    emit("\n")?
+    emit("model calls, total: greedy ")?
+    emit(num(greedy_calls)?)?
+    emit("  search ")?
+    emit(num(search_calls)?)?
+    emit("\n")?
+    emit("model calls, solvable only: greedy ")?
+    emit(num(greedy_calls_solvable)?)?
+    emit("  search ")?
+    emit(num(search_calls_solvable)?)?
+    emit("\n")?
+    emit("model calls wasted on unsat: greedy ")?
+    emit(num(greedy_wasted_unsat)?)?
+    emit("  search 0\n")?
+    0
+}

@@ -1,0 +1,96 @@
+namespace tears
+
+test "hex encodes lowercase" {
+    let b: [u8; 32] = [0u8; 32]
+    let h = hex(b)?
+    assert h == "0000000000000000000000000000000000000000000000000000000000000000"
+}
+
+test "num formats" {
+    assert num(0)? == "0"
+    assert num(42)? == "42"
+}
+
+test "exit code mapping" {
+    assert exit_code(std.sys.Exit.Code { code: 0 }) == 0
+    assert exit_code(std.sys.Exit.Code { code: 3 }) == 3
+    assert exit_code(std.sys.Exit.Unknown) == 255
+}
+
+test "content is deterministic" {
+    let b = Bundle {
+        tears: "0.0.1",
+        blood: "blood 0.0.28",
+        target: ".",
+        steps: Vec.new<Step>(),
+        assumptions: Vec.new<str>(),
+        missing: Vec.new<str>(),
+        result: "passed",
+        hash: "x",
+    }
+    let c1 = content(b)
+    let c2 = content(b)
+    assert blake3_hex(c1.view_of())? == blake3_hex(c2.view_of())?
+}
+
+fn sealed_bundle(passed: bool, exit: u64) -> Bundle fails { std.Malformed } {
+    let b = Bundle {
+        tears: "0.0.1",
+        blood: "blood 0.0.28",
+        target: ".",
+        steps: Vec.new<Step>(),
+        assumptions: Vec.new<str>(),
+        missing: Vec.new<str>(),
+        result: "passed",
+        hash: "",
+    }
+    let b = b
+    b.steps.push(Step { name: "check", exit: exit, passed: passed, stdout: "ok", stderr: "" })
+    let h = blake3_hex(content(b).view_of())?
+    b.hash = h
+    b
+}
+
+test "merge_flaky flags disagreement" {
+    let a = Step { name: "test", exit: 1, passed: false, stdout: "fail", stderr: "" }
+    let b = Step { name: "test", exit: 0, passed: true, stdout: "ok", stderr: "" }
+    let m = merge_flaky(a, b)
+    assert m.stdout == "flaky: outcomes differ between runs"
+    assert m.passed
+}
+
+test "merge_flaky keeps a consistent failure" {
+    let a = Step { name: "test", exit: 1, passed: false, stdout: "fail1", stderr: "e" }
+    let b = Step { name: "test", exit: 1, passed: false, stdout: "fail2", stderr: "e" }
+    let m = merge_flaky(a, b)
+    assert m.stdout == "fail2"
+}
+
+test "replay accepts a consistent bundle" {
+    let b = sealed_bundle(true, 0)?
+    let ok = match replay(b) {
+        .None => true,
+        .Some => false,
+    }
+    assert ok
+}
+
+test "replay rejects a tampered step flag" {
+    let b = sealed_bundle(true, 0)?
+    b.steps[0].passed = false
+    let bad = match replay(b) {
+        .None => false,
+        .Some => true,
+    }
+    assert bad
+}
+
+test "replay rejects a wrong result" {
+    let b = sealed_bundle(true, 0)?
+    b.result = "failed"
+    let bad = match replay(b) {
+        .None => false,
+        .Some => true,
+    }
+    assert bad
+}

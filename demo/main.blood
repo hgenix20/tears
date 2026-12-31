@@ -1,0 +1,14 @@
+/// A tiny Blood package used to exercise Tears's gate, contract, and verify.
+namespace demo
+
+pub fn add(a: u64, b: u64) -> u64 { a + b }
+
+pub fn double(n: u64) -> u64 { n * 2 }
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let wired = add(2, 3)
+    let wired2 = double(2)
+    std.sys.Stdio.write_out("demo\n")?
+    let _ = wired
+    let _ = wired2
+}

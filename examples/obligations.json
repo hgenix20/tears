@@ -1,0 +1,6 @@
+[
+  { "id": "A", "touched": ["add", "demo"] },
+  { "id": "B", "touched": ["demo"] },
+  { "id": "C", "touched": ["main"] },
+  { "id": "D", "touched": ["add"] }
+]

@@ -1,0 +1,5 @@
+namespace demo2
+
+test "triples" {
+    assert triple(3) == 9
+}

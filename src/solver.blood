@@ -1,0 +1,102 @@
+/// The Tears-LP solver: a backtracking search with sound propagation.
+///
+/// Unlike the oracle (which enumerates every interpretation), this searches. It
+/// branches on atoms, propagates forced heads, and prunes subtrees where an
+/// integrity constraint is already violated. Propagation is sound because any
+/// stable model extending the current true-set must contain a head forced by a
+/// rule whose body is satisfied; branching on every unassigned atom keeps it
+/// complete. Correctness is pinned by differential tests against the oracle.
+namespace tears
+
+fn append(move v: Vec<str>, move a: str) -> Vec<str> {
+    let out = v
+    out.push(a)
+    out
+}
+
+/// Propagate forced heads and detect constraint violations under the current
+/// partial assignment (t = true, f = false). Returns None on conflict.
+fn propagate(move program: Vec<Rule>, move t: Vec<str>, move f: Vec<str>) -> Option<(Vec<str>, Vec<str>)> {
+    // An atom cannot be both true and false.
+    for x in t {
+        if has(f, x) {
+            return Option.None
+        }
+    }
+    let changed = true
+    while changed {
+        changed = false
+        for r in program {
+            // A rule can only force its head when every negative body atom is known
+            // false; an unassigned negative keeps the rule in play.
+            let neg_known_false = true
+            for n in r.neg {
+                if !has(f, n) {
+                    neg_known_false = false
+                }
+            }
+            if !neg_known_false {
+                continue
+            }
+            let all_pos = true
+            for p in r.pos {
+                if !has(t, p) {
+                    all_pos = false
+                }
+            }
+            if !all_pos {
+                continue
+            }
+            if r.head == "" {
+                // constraint with satisfied body under t: violated, prune
+                return Option.None
+            }
+            if !has(t, r.head) {
+                if has(f, r.head) {
+                    return Option.None
+                }
+                t.push(r.head.clone())
+                changed = true
+            }
+        }
+    }
+    Option.Some { value: (t, f) }
+}
+
+fn solve_rec(move program: Vec<Rule>, u: Vec<str>, idx: u64, move t: Vec<str>, move f: Vec<str>) -> Vec<Vec<str>> {
+    let out = Vec.new<Vec<str>>()
+    if idx >= u.len() {
+        if is_stable(program, t) {
+            out.push(t)
+        }
+        return out
+    }
+    let a = u[idx]
+    // branch: a is true (skip if already forced true)
+    let t_true = if has(t, a) { t.clone() } else { append(t.clone(), a.clone()) }
+    match propagate(program.clone(), t_true, f.clone()) {
+        .Some { value: (t1, f1) } => {
+            for m in solve_rec(program.clone(), u, idx + 1, t1, f1) {
+                out.push(m.clone())
+            }
+        }
+        .None => (),
+    }
+    // branch: a is false (skip if already forced false)
+    let f_false = if has(f, a) { f.clone() } else { append(f.clone(), a.clone()) }
+    match propagate(program.clone(), t.clone(), f_false) {
+        .Some { value: (t2, f2) } => {
+            for m in solve_rec(program.clone(), u, idx + 1, t2, f2) {
+                out.push(m.clone())
+            }
+        }
+        .None => (),
+    }
+    out
+}
+
+/// All stable models, found by search.
+pub fn solve(move program: Vec<Rule>) -> Vec<Vec<str>> {
+    let u = universe(program)
+    solve_rec(program, u, 0, Vec.new<str>(), Vec.new<str>())
+}

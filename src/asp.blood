@@ -1,0 +1,215 @@
+/// Tears-LP reference interpreter: a brute-force oracle for stable-model semantics.
+///
+/// This is deliberately naive. It enumerates every interpretation of a tiny
+/// propositional program and keeps the stable ones via the Gelfond-Lifschitz
+/// reduct. It exists so the real solver (CDCL, later) can be differentially
+/// tested against something obviously correct, not for performance.
+///
+/// Program shape (no parser yet, built in code or by future front-end):
+///   - fact:        Rule { head: "a", pos: [], neg: [] }
+///   - rule:        Rule { head: "b", pos: ["a"], neg: [] }
+///   - negation:    Rule { head: "a", pos: [], neg: ["b"] }   // a :- not b.
+///   - constraint:  Rule { head: "",   pos: ["a"], neg: [] }   // :- a.
+namespace tears
+
+pub struct Rule {
+    pub head: str,
+    pub pos: Vec<str>,
+    pub neg: Vec<str>,
+}
+
+fn has(set: Vec<str>, a: str) -> bool {
+    for x in set {
+        if x == a {
+            return true
+        }
+    }
+    false
+}
+
+fn same_set(x: Vec<str>, y: Vec<str>) -> bool {
+    for a in x {
+        if !has(y, a) {
+            return false
+        }
+    }
+    for a in y {
+        if !has(x, a) {
+            return false
+        }
+    }
+    true
+}
+
+/// All atoms mentioned anywhere in the program, deduplicated, in first-seen order.
+pub fn universe(program: Vec<Rule>) -> Vec<str> {
+    let u = Vec.new<str>()
+    for r in program {
+        if r.head != "" && !has(u, r.head) {
+            u.push(r.head.clone())
+        }
+        for p in r.pos {
+            if !has(u, p) {
+                u.push(p.clone())
+            }
+        }
+        for n in r.neg {
+            if !has(u, n) {
+                u.push(n.clone())
+            }
+        }
+    }
+    u
+}
+
+/// The least model of the reduct of the program w.r.t. candidate I.
+/// Rules with a negated body atom in I are dropped; the rest become positive.
+fn reduct_least(program: Vec<Rule>, i: Vec<str>) -> Vec<str> {
+    let cur = Vec.new<str>()
+    while true {
+        let added = false
+        for r in program {
+            if r.head == "" {
+                continue
+            }
+            let neg_ok = true
+            for n in r.neg {
+                if has(i, n) {
+                    neg_ok = false
+                }
+            }
+            if !neg_ok {
+                continue
+            }
+            let pos_ok = true
+            for p in r.pos {
+                if !has(cur, p) {
+                    pos_ok = false
+                }
+            }
+            if pos_ok && !has(cur, r.head) {
+                cur.push(r.head.clone())
+                added = true
+            }
+        }
+        if !added {
+            break
+        }
+    }
+    cur
+}
+
+/// Gelfond-Lifschitz: I is a stable model iff the reduct's least model is I and no
+/// integrity constraint is violated under I.
+pub fn is_stable(program: Vec<Rule>, i: Vec<str>) -> bool {
+    if !same_set(reduct_least(program, i), i) {
+        return false
+    }
+    for r in program {
+        if r.head != "" {
+            continue
+        }
+        let neg_ok = true
+        for n in r.neg {
+            if has(i, n) {
+                neg_ok = false
+            }
+        }
+        if !neg_ok {
+            continue
+        }
+        let violated = true
+        for p in r.pos {
+            if !has(i, p) {
+                violated = false
+            }
+        }
+        if violated {
+            return false
+        }
+    }
+    true
+}
+
+/// Brute-force enumeration of all stable models. Exponential; tiny programs only.
+pub fn stable_models(program: Vec<Rule>) -> Vec<Vec<str>> {
+    let u = universe(program)
+    let n = u.len()
+    let out = Vec.new<Vec<str>>()
+    let combos = 1u64 << n
+    for mask in 0..combos {
+        let i = Vec.new<str>()
+        for bit in 0..n {
+            if (mask >> bit) & 1 == 1 {
+                i.push(u[bit].clone())
+            }
+        }
+        if is_stable(program, i) {
+            out.push(i)
+        }
+    }
+    out
+}
+
+// ── front-end: a tiny .lp parser ─────────────────────────────────────────────
+//
+//   a.                 fact
+//   b :- a, c.         rule
+//   a :- not b.        rule with negation as failure
+//   :- a, not b.       integrity constraint
+//   % comment
+
+fn trim(s: str) -> str {
+    s.trim()
+}
+
+fn strip_dot(s: str) -> str {
+    if s.ends_with(".") {
+        s[0..s.len() - 1].clone()
+    } else {
+        s.clone()
+    }
+}
+
+fn after_not(s: str) -> str {
+    s[4..s.len()]
+}
+
+pub fn parse(text: str) -> Vec<Rule> fails { std.Malformed } {
+    let rules = Vec.new<Rule>()
+    for line in text.lines() {
+        let t = trim(line)
+        if t.is_empty() || t.starts_with("%") {
+            continue
+        }
+        let body_line = strip_dot(t)
+        let parts = body_line.split(":-")
+        if parts.len() > 2 {
+            fail std.Malformed { at: 0 }
+        }
+        let head = trim(parts[0])
+        if parts.len() == 1 {
+            if head.is_empty() {
+                fail std.Malformed { at: 0 }
+            }
+            rules.push(Rule { head: head, pos: Vec.new<str>(), neg: Vec.new<str>() })
+            continue
+        }
+        let body = trim(parts[1])
+        let pos = Vec.new<str>()
+        let neg = Vec.new<str>()
+        for atom in body.split(",") {
+            let a = trim(atom)
+            if a.is_empty() {
+                continue
+            }
+            if a.starts_with("not ") {
+                neg.push(trim(after_not(a)))
+            } else {
+                pos.push(a)
+            }
+        }
+        rules.push(Rule { head: head, pos: pos, neg: neg })
+    }
+    rules
+}

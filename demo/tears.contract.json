@@ -1,0 +1,9 @@
+{
+  "assumptions": ["add is unsigned integer addition", "double is unsigned doubling"],
+  "requirements": [
+    { "id": "R1", "test": "adds" },
+    { "id": "R2", "test": "adds zero" },
+    { "id": "R3", "test": "doubles" },
+    { "id": "R4", "test": "doubles zero" }
+  ]
+}
