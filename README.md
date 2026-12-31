@@ -83,7 +83,7 @@ required tests. A test that never fails an assertion blocks the seal.
   edited version, with the same capabilities. Review those before sealing.
 - A test that only crashes on broken code does not count. Assert on the result.
 - Path dependencies outside the package are not copied, so such a package is blocked.
-- There are at most 24 runs. A large package may need fewer, more direct required tests.
+- There are at most 64 runs. A large package may need fewer, more direct required tests.
 
 ## Rust packages
 

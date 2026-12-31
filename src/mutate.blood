@@ -237,6 +237,38 @@ fn deletable(src: str, i: u64, rust: bool) -> u64 {
     if calls && is_word(src.byte(i)) && (last == ')' || last == '?') { end - i } else { 0 }
 }
 
+/// Length of the `return` or `fail` at `i` when it fills a one-line block, as in
+/// `if a { return b }`. Returns 0 for anything else.
+fn inline_exit(src: str, i: u64, rust: bool) -> u64 {
+    if !at(src, i, "return") && !at(src, i, "fail ") {
+        return 0
+    }
+    let end = i
+    let depth = 0u64
+    while end < src.len() && src.byte(end) != '\n' {
+        let b = src.byte(end)
+        if b == '"' {
+            end = string_end(src, end, rust)
+            continue
+        }
+        if b == '\'' {
+            end = char_end(src, end, rust)
+            continue
+        }
+        if b == '{' {
+            depth += 1
+        }
+        if b == '}' {
+            if depth == 0 {
+                return if src.byte(end - 1) == ' ' { end - 1 - i } else { end - i }
+            }
+            depth -= 1
+        }
+        end += 1
+    }
+    0
+}
+
 /// Whether the next code after `i` closes a block.
 fn ends_block(src: str, i: u64) -> bool {
     let j = i
@@ -284,6 +316,12 @@ pub fn scan(src: str, file: u64, rust: bool) -> Scan {
                 let jumps = at(src, i, "return") || at(src, i, "fail ")
                 let kind = if !jumps && ends_block(src, i + len) { 6 } else { 5 }
                 out.push(Site { file: file, line: line, start: i, len: len, text: "", kind: kind })
+            }
+        }
+        if !in_test && at(src, i, "{ ") {
+            let len = inline_exit(src, i + 2, rust)
+            if len > 0 {
+                out.push(Site { file: file, line: line, start: i + 2, len: len, text: "", kind: 5 })
             }
         }
         let skip = if rust && (word_start || b == '#' || b == '/') { rust_skip(src, i) } else { i }

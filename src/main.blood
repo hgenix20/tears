@@ -5,7 +5,7 @@
 /// tests). No network: the package grants no `.Net` capability.
 namespace tears
 
-pub const VERSION: str = "0.0.14"
+pub const VERSION: str = "0.0.15"
 pub const OATH_FILE: str = "tears.oath.json"
 
 // ── data ─────────────────────────────────────────────────────────────────────
@@ -85,7 +85,10 @@ struct NamedTest {
 }
 
 /// Scratch test runs allowed when looking for an edit each required test notices.
-const MAX_MUTANT_RUNS: u64 = 24
+const MAX_MUTANT_RUNS: u64 = 64
+
+/// Shown with refused tests, so whoever fixes them knows what a stronger test must catch.
+const EDITS_TRIED: str = "Tears broke the code in a copy, and these tests never failed an assertion. It tried swapping operators, changing numbers, strings and booleans, flipping conditions, and deleting early returns and calls. Add a case that fails when the code is wrong in one of those ways.\n"
 
 // ── small helpers ────────────────────────────────────────────────────────────
 
@@ -652,7 +655,7 @@ fn strength_step(target: str, c: Oath, tests: Vec<NamedTest>) -> Step needs { st
             for w in weak {
                 list = "${list}${w}\n"
             }
-            Step { name: "crocodile tears", exit: if weak.is_empty() { 0 } else { 1 }, passed: weak.is_empty(), stdout: list, stderr: "" }
+            Step { name: "crocodile tears", exit: if weak.is_empty() { 0 } else { 1 }, passed: weak.is_empty(), stdout: list, stderr: if weak.is_empty() { "" } else { EDITS_TRIED } }
         }
         .None => Step { name: "crocodile tears", exit: 1, passed: false, stdout: "", stderr: "the required tests do not pass in a copy of the package" },
     }

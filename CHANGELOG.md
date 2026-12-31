@@ -3,6 +3,12 @@
 Each fix bumps the patch version in `src/package.blood` and `VERSION` in `src/main.blood`.
 A test fails if the two disagree.
 
+## 0.0.15
+
+- Fewer good tests are refused as crocodile tears. The seal also deletes one-line early
+  returns such as `if a { return b }`, and tries up to 64 edits, up from 24.
+- A refusal says which kinds of edit were tried.
+
 ## 0.0.14
 
 - In Rust, the check for crocodile tears also edits `checked_add`, `checked_sub`,

@@ -47,6 +47,11 @@ test "returns, failures and bare calls can be deleted" {
     assert mutated("fn f() {\n    out.push(x)\n    g(\")\")?\n    return 1\n}", 5) == "fn f() {\n    \n    \n    \n}"
 }
 
+test "an early return on one line can be deleted" {
+    assert mutated("fn f() {\n    if g(a) { return .None }\n    h { return \"}\" }\n}", 5) == "fn f() {\n    if g(a) {  }\n    h {  }\n}"
+    assert edited("fn f() {\n    if g(a) { return None; }\n}", 5, true) == "fn f() {\n    if g(a) {  }\n}"
+}
+
 test "a call that may be the value of its block is a separate kind" {
     let src = "fn f() {\n    a.b(1)\n\n    c.d()\n}"
     assert mutated(src, 5) == "fn f() {\n    \n\n    c.d()\n}"
