@@ -1,0 +1,131 @@
+/// End-to-end tests: each one writes a small package to a temporary directory and runs
+/// the real gate on it, which runs the real `blood`. Every blocked case differs from
+/// `write_fixture` by one edit, and "a sound package passes" is the shared control.
+namespace tears
+
+const FIXTURE_MAIN: str = "namespace fx\n\npub fn add(a: u64, b: u64) -> u64 { a + b }\n\npub fn greet() -> str { \"hello\" }\n\npub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {\n    let n = add(1, 2)\n    let _ = n\n    std.sys.Stdio.write_out(greet())?\n}\n"
+const FIXTURE_TESTS: str = "namespace fx\n\ntest \"adds\" {\n    assert add(2, 3) == 5\n}\n\ntest \"adds zero\" {\n    assert add(0, 0) == 0\n}\n\ntest \"greets\" {\n    assert greet() == \"hello\"\n}\n"
+const FIXTURE_PACKAGE: str = "Package {\n    name: \"fx\"\n    version: \"0.1.0\"\n    entry: \"fx.main\"\n    caps: [.Stdio]\n    test_caps: [.Stdio, .Fs]\n}\n"
+const FIXTURE_CONTRACT: str = "{\"assumptions\":[],\"requirements\":[{\"id\":\"R1\",\"test\":\"adds\"},{\"id\":\"R2\",\"test\":\"adds zero\"},{\"id\":\"R3\",\"test\":\"greets\"}]}"
+
+fn put(dir: str, name: str, body: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write(std.path.join(dir, name), std.bytes.of_str(body))?
+}
+
+fn write_fixture(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(dir)?
+    put(dir, "main.blood", FIXTURE_MAIN)?
+    put(dir, "fx_tests.blood", FIXTURE_TESTS)?
+    put(dir, "package.blood", FIXTURE_PACKAGE)?
+    put(dir, CONTRACT_FILE, FIXTURE_CONTRACT)?
+}
+
+struct Gated {
+    code: u8,
+    bundle: Bundle,
+}
+
+/// Write the fixture, replace one file, and gate it. The temporary directory is removed
+/// on success and left behind for inspection when something fails.
+fn gate_with(name: str, body: str) -> Gated needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    provide { std.sys.Stdio.Null } {
+        let root = std.test.TempDir.with_prefix("tears-gate")?.keep()
+        let dir = std.path.join(root, "fx")
+        write_fixture(dir)?
+        put(dir, name, body)?
+        let out = std.path.join(root, "out.json")
+        let code = cmd_gate(dir, out)?
+        let bundle = std.json.decode<Bundle>(read_text(out)?)?
+        std.sys.Fs.remove_tree(root)?
+        Gated { code: code, bundle: bundle }
+    }
+}
+
+test "gate: a sound package passes" {
+    provide { std.sys.Host } {
+        let g = gate_with("main.blood", FIXTURE_MAIN)?
+        assert g.bundle.result == "passed"
+        assert g.code == 0
+    }
+}
+
+test "gate: an invalid contract is blocked" {
+    provide { std.sys.Host } {
+        let g = gate_with(CONTRACT_FILE, "{ nope")?
+        assert g.code == 1
+        assert g.bundle.contract == "invalid"
+    }
+}
+
+test "gate: a required test with a longer name does not count" {
+    provide { std.sys.Host } {
+        let g = gate_with("fx_tests.blood", FIXTURE_TESTS.replace("\"adds\"", "\"todo.adds\""))?
+        assert g.code == 1
+        assert g.bundle.missing == ["adds"].to_vec()
+    }
+}
+
+test "gate: a failing test keeps its real output" {
+    provide { std.sys.Host } {
+        let g = gate_with("main.blood", FIXTURE_MAIN.replace("a + b", "a + b + 1"))?
+        assert g.code == 1
+        let s = g.bundle.steps[2]
+        assert s.exit == 1
+        assert "${s.stdout}${s.stderr}".contains("assert failed")
+    }
+}
+
+test "gate: a flaky test is blocked" {
+    provide { std.sys.Host } {
+        let flaky = "\ntest \"flaky\" {\n    provide { std.sys.Host } {\n        if !std.sys.Fs.exists(\".ran\")? {\n            std.sys.Fs.write(\".ran\", std.bytes.of_str(\"\"))?\n            assert add(1, 1) == 3\n        }\n    }\n}\n"
+        let g = gate_with("fx_tests.blood", "${FIXTURE_TESTS}${flaky}")?
+        assert g.code == 1
+        assert g.bundle.steps[2].stdout.starts_with("flaky")
+    }
+}
+
+test "gate: a violated invariant with a trailing comment is blocked" {
+    provide { std.sys.Host } {
+        let g = gate_with("tears.invariants.lp", "a.\n:- a. % never\n")?
+        assert g.code == 1
+    }
+}
+
+test "gate: unreadable invariants are blocked" {
+    provide { std.sys.Host } {
+        let g = gate_with("tears.invariants.lp", "a. b.\n")?
+        assert g.code == 1
+    }
+}
+
+test "gate: an emptied required test is blocked" {
+    provide { std.sys.Host } {
+        let g = gate_with("fx_tests.blood", FIXTURE_TESTS.replace("assert add(2, 3) == 5", "let n = add(2, 3)\n    let _ = n"))?
+        assert g.code == 1
+        assert g.bundle.steps[3].stdout == "fx.adds\n"
+    }
+}
+
+test "gate: a required test that asserts nothing about its call is blocked" {
+    provide { std.sys.Host } {
+        let g = gate_with("fx_tests.blood", FIXTURE_TESTS.replace("assert add(2, 3) == 5", "let n = add(2, 3)\n    let _ = n\n    assert n > 0 || n == 0"))?
+        assert g.code == 1
+        assert g.bundle.steps[3].stdout == "fx.adds\n"
+    }
+}
+
+test "verify: edited source is rejected" {
+    provide { std.sys.Host } {
+        provide { std.sys.Stdio.Null } {
+            let root = std.test.TempDir.with_prefix("tears-verify")?.keep()
+            let dir = std.path.join(root, "fx")
+            write_fixture(dir)?
+            let out = std.path.join(dir, "tears.evidence.json")
+            assert cmd_gate(dir, out)? == 0
+            assert cmd_verify(out, Option.None)? == 0
+            put(dir, "main.blood", FIXTURE_MAIN.replace("a + b", "a + b + 0"))?
+            assert cmd_verify(out, Option.None)? == 1
+            std.sys.Fs.remove_tree(root)?
+        }
+    }
+}

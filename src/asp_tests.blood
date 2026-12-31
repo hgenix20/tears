@@ -74,3 +74,27 @@ test "parse then stable models" {
     assert has(m0, "a")
     assert has(m0, "b")
 }
+
+test "parse drops a trailing comment" {
+    let r = parse(":- a. % never a\n")?
+    assert r[0].pos == ["a"].to_vec()
+}
+
+fn parses(text: str) -> bool {
+    try { parse(text)?.len() < 1000 } catch {
+        std.Malformed { .. } => false,
+    }
+}
+
+test "parse rejects what it does not understand" {
+    assert parses("a :- not b, c.")
+    assert !parses("a. b.")
+    assert !parses("a :-\nb.")
+    assert !parses("a :- b,, c.")
+    assert !parses("a :- .")
+    assert !parses("p(x).")
+    assert !parses("not a.")
+    assert !parses("a :- not.")
+    assert !parses("a")
+    assert !parses(".")
+}

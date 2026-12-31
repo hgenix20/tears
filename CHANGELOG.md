@@ -1,7 +1,29 @@
 # Changelog
 
 Each fix bumps the patch version in `src/package.blood` and `VERSION` in `src/main.blood`.
-`ci/regression.sh` fails if the two disagree.
+A test fails if the two disagree.
+
+## 0.0.9
+
+- Each required test must fail an assertion for at least one edit to the package's code,
+  tried in a scratch copy. This blocks emptied tests, tests that call code without checking
+  it, and tests that compare a pure function with itself.
+- Tears has its own contract and passes its own gate.
+
+## 0.0.8
+
+- `tears.invariants.lp` is parsed strictly. A trailing comment no longer turns a constraint
+  off, and a statement the parser does not understand blocks the gate.
+
+## 0.0.7
+
+- A test step that fails and then passes is blocked.
+
+## 0.0.6
+
+- The bundle keeps the real output of a failed step. It used to say "blood failed to run".
+- The end-to-end checks are Blood tests in `src/gate_tests.blood`, so `blood test` runs
+  them. They replace `ci/regression.sh` and need no other package.
 
 ## 0.0.5
 

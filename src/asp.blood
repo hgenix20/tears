@@ -157,59 +157,66 @@ pub fn stable_models(program: Vec<Rule>) -> Vec<Vec<str>> {
 //   b :- a, c.         rule
 //   a :- not b.        rule with negation as failure
 //   :- a, not b.       integrity constraint
-//   % comment
+//   % comment          also allowed after a statement
+//
+// One statement per line, ending in a dot. An atom is letters, digits and underscores.
+// Anything else is an error: a statement read as something other than what was written
+// could turn a constraint off.
 
-fn trim(s: str) -> str {
-    s.trim()
-}
-
-fn strip_dot(s: str) -> str {
-    if s.ends_with(".") {
-        s[0..s.len() - 1].clone()
-    } else {
-        s.clone()
+fn is_atom(s: str) -> bool {
+    if s.is_empty() || s == "not" {
+        return false
     }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        let ok = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+        if !ok {
+            return false
+        }
+    }
+    true
 }
 
-fn after_not(s: str) -> str {
-    s[4..s.len()]
+fn strip_comment(line: str) -> str {
+    line.split("%")[0].trim()
 }
 
 pub fn parse(text: str) -> Vec<Rule> fails { std.Malformed } {
     let rules = Vec.new<Rule>()
+    let at = 0u64
     for line in text.lines() {
-        let t = trim(line)
-        if t.is_empty() || t.starts_with("%") {
+        at += 1
+        let t = strip_comment(line)
+        if t.is_empty() {
             continue
         }
-        let body_line = strip_dot(t)
-        let parts = body_line.split(":-")
-        if parts.len() > 2 {
-            fail std.Malformed { at: 0 }
+        if !t.ends_with(".") {
+            fail std.Malformed { at: at }
         }
-        let head = trim(parts[0])
-        if parts.len() == 1 {
-            if head.is_empty() {
-                fail std.Malformed { at: 0 }
-            }
-            rules.push(Rule { head: head, pos: Vec.new<str>(), neg: Vec.new<str>() })
-            continue
+        let statement = t[0..t.len() - 1].clone()
+        let parts = statement.split(":-")
+        let head = parts[0].trim()
+        if parts.len() > 2 || (parts.len() == 1 && head.is_empty()) || (!head.is_empty() && !is_atom(head)) {
+            fail std.Malformed { at: at }
         }
-        let body = trim(parts[1])
         let pos = Vec.new<str>()
         let neg = Vec.new<str>()
-        for atom in body.split(",") {
-            let a = trim(atom)
-            if a.is_empty() {
-                continue
-            }
-            if a.starts_with("not ") {
-                neg.push(trim(after_not(a)))
-            } else {
-                pos.push(a)
+        if parts.len() == 2 {
+            for part in parts[1].split(",") {
+                let a = part.trim()
+                let negated = a.starts_with("not ")
+                let atom = if negated { a[4..a.len()].trim() } else { a }
+                if !is_atom(atom) {
+                    fail std.Malformed { at: at }
+                }
+                if negated {
+                    neg.push(atom.clone())
+                } else {
+                    pos.push(atom.clone())
+                }
             }
         }
-        rules.push(Rule { head: head, pos: pos, neg: neg })
+        rules.push(Rule { head: head.clone(), pos: pos, neg: neg })
     }
     rules
 }

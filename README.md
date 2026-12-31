@@ -32,7 +32,7 @@ You need the Blood 0.0.28 toolchain (or the `blood-toolchain` Docker image).
 | Command | What it does |
 | --- | --- |
 | `version` | tears and blood versions |
-| `gate [target] [out]` | run blood check/lint/test (+ `tears.invariants.lp` via the solver), require a contract, write an evidence bundle with a digest of the source |
+| `gate [target] [out]` | run blood check/lint/test (+ `tears.invariants.lp` via the solver), require a contract whose tests notice broken code, write an evidence bundle with a digest of the source |
 | `verify [bundle] [target]` | re-derive the result and hash, and check the source still matches; `target` overrides the recorded path |
 | `contract [target]` | map contract requirements to tests with exactly that name |
 | `solve [file]` | run the search solver on a `.lp` file |
@@ -45,10 +45,23 @@ You need the Blood 0.0.28 toolchain (or the `blood-toolchain` Docker image).
 - `src/asp.blood`: Tears-LP parser + brute-force stable-model oracle (the correctness target).
 - `src/solver.blood`: backtracking search with propagation, differentially tested against the oracle.
 - `src/scheduler.blood`: groups overlapping obligations onto one worker, with a disjointness post-condition.
+- `src/mutate.blood`: finds the code edits used to check that required tests notice.
 - `src/planner.blood`: the D7 benchmark.
 
 Correctness is proven by agreement (oracle vs solver on known, random, and edge-case
 programs), not by inspection.
+
+## Test strength
+
+A required test counts only if it can fail. The gate copies the package to a temporary
+directory, edits the code (operators, numbers, strings, deleted statements), and runs the
+required tests. A test that never fails an assertion blocks the gate.
+
+- Edited code is run. If the required tests touch files or start programs, so will the
+  edited version, with the same capabilities. Review those before gating.
+- A test that only crashes on broken code does not count. Assert on the result.
+- Path dependencies outside the package are not copied, so such a package is blocked.
+- There are at most 24 runs. A large package may need fewer, more direct required tests.
 
 ## Policy
 
@@ -65,7 +78,6 @@ access is impossible by construction, enforced by Blood's capability system.
 | `DESIGN.md` | positioning, claims, scope boundaries |
 | `TEST_LIST.md` | the tests each claim must pass, with kill signals |
 | `build.sh` | check, lint, test, build |
-| `ci/regression.sh` | gate checks against a copy of the Bloom package (`BLOOM=path/to/bloom/src`) |
 | `CHANGELOG.md` | what changed in each version |
 
 ## License

@@ -25,7 +25,7 @@ Sweat remains the unbuilt builder.
 
 | Claim | Status | How it is held |
 | --- | --- | --- |
-| Contract first | done | gate blocks without a usable contract, and every requirement needs a test with exactly its name; assumption ledger recorded in the bundle. Whether that test checks anything is not measured: an emptied test still counts |
+| Contract first | done | gate blocks without a usable contract, and every requirement needs a test with exactly its name; assumption ledger recorded in the bundle. Each such test must fail an assertion for at least one edit to the code, so an emptied test is blocked |
 | Evidence-gated done | done | gate runs check/lint/test (+ solver invariants); result is only "passed" when all pass |
 | Limits are enforced | partial | capability policy (no `.Net`); budgets not yet modelled as constraints |
 | Blocked becomes one question | partial | gate names unmapped requirements; not yet a full question loop |

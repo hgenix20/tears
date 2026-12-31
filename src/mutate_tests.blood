@@ -1,0 +1,55 @@
+namespace tears
+
+/// `src` with every site of one kind applied.
+fn mutated(src: str, kind: u64) -> str {
+    let batch = Vec.new<Site>()
+    for s in sites(src, 0) {
+        if s.kind == kind {
+            batch.push(s.clone())
+        }
+    }
+    apply(src, batch, 0)
+}
+
+test "operators, numbers, strings and booleans are edited" {
+    assert mutated("a + b < c", 0) == "a - b >= c"
+    assert mutated("x1 = 2 + n.0", 1) == "x1 = 12 + n.0"
+    assert mutated("f(\"hi\")", 2) == "f(\"xhi\")"
+    assert mutated("a + b", 3) == "a + 1 + b"
+    assert mutated("true && untrue", 4) == "false && untrue"
+}
+
+test "comments, strings and characters hide code" {
+    assert mutated("// a + b\nc + d", 0) == "// a + b\nc - d"
+    assert mutated("\"a + \\\" b\" + c", 0) == "\"a + \\\" b\" - c"
+    assert mutated("'\"' + c + '\\'' + d", 0) == "'\"' - c - '\\'' - d"
+    assert mutated("\"$${f(\"a + b\")}\" + c", 0) == "\"$${f(\"a + b\")}\" - c"
+    assert mutated("\"$$$${\" + c", 0) == "\"$$$${\" - c"
+}
+
+test "test blocks are left alone" {
+    let src = "fn f() { 1 }\ntest \"t\" {\n    if a { assert 2 == 2 }\n}\nfn g() { 3 }\n"
+    assert mutated(src, 0) == src
+    assert mutated(src, 1) == "fn f() { 11 }\ntest \"t\" {\n    if a { assert 2 == 2 }\n}\nfn g() { 13 }\n"
+}
+
+test "sites carry their line" {
+    let s = sites("a\n\"x\ny\"\nb + c", 0)
+    assert s.len() == 3
+    assert s[1].line == 4
+}
+
+test "returns, failures and bare calls can be deleted" {
+    assert mutated("fn f() {\n    out.push(x)\n    g(\")\")?\n    return 1\n}", 5) == "fn f() {\n    \n    \n    \n}"
+}
+
+test "a call that may be the value of its block is a separate kind" {
+    let src = "fn f() {\n    a.b(1)\n\n    c.d()\n}"
+    assert mutated(src, 5) == "fn f() {\n    \n\n    c.d()\n}"
+    assert mutated(src, 6) == "fn f() {\n    a.b(1)\n\n    \n}"
+}
+
+test "other statements are not deleted" {
+    let src = "fn f() {\n    let a = g()\n    if g() {\n        x = g()\n    }\n    a.b(\n    )\n}\nuse g()\ntest \"t\" {\n    g()\n}"
+    assert mutated(src, 5) == src
+}

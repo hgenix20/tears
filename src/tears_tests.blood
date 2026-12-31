@@ -55,12 +55,14 @@ fn sealed_bundle(passed: bool, exit: u64) -> Bundle fails { std.Malformed } {
     b
 }
 
-test "merge_flaky flags disagreement" {
+test "merge_flaky fails a step that only passes the second time" {
     let a = Step { name: "test", exit: 1, passed: false, stdout: "fail", stderr: "" }
     let b = Step { name: "test", exit: 0, passed: true, stdout: "ok", stderr: "" }
     let m = merge_flaky(a, b)
-    assert m.stdout == "flaky: outcomes differ between runs"
-    assert m.passed
+    assert m.stdout.starts_with("flaky")
+    assert m.stdout.contains("fail")
+    assert !m.passed
+    assert m.exit == 1
 }
 
 test "merge_flaky keeps a consistent failure" {
@@ -207,4 +209,10 @@ test "the bundle hash covers the source digest" {
     let b = sealed_bundle(true, 0)?
     b.source = "changed"
     assert replay(b) == Option.Some { value: "hash mismatch" }
+}
+
+test "VERSION matches the package" {
+    provide { std.sys.Host } {
+        assert read_text("package.blood")?.contains("version: \"${VERSION}\"")
+    }
 }
