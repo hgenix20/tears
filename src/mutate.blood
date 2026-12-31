@@ -1,5 +1,5 @@
 /// Finds small edits that change what a source file does: swapped operators, different
-/// numbers, strings and booleans, and deleted statements. The gate applies them to a scratch copy to learn
+/// numbers, strings and booleans, and deleted statements. The seal applies them to a scratch copy to learn
 /// whether a required test notices when the code is wrong.
 ///
 /// This is a scanner, not a parser. An edit may not compile; the caller drops those.

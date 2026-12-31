@@ -17,8 +17,8 @@ This file is for AI agents working on Tears.
 
 1. `blood check`, `blood lint`, `blood test` all pass.
 2. `blood build tears.main -o ../tears` succeeds.
-3. `../tears gate demo` and `../tears verify tears.evidence.json` behave as expected.
-4. `./tears gate src` passes: Tears meets its own contract.
+3. `../tears seal demo` and `../tears verify tears.vial.json` behave as expected.
+4. `./tears seal src` passes: Tears meets its own oath.
 5. Bump the version in `src/package.blood` and `VERSION` in `src/main.blood` by one patch
    (0.0.9 to 0.0.10) and add a `CHANGELOG.md` entry.
 6. If you changed a claim, update `DESIGN.md` and the matching test in `TEST_LIST.md`.

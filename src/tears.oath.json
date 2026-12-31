@@ -1,16 +1,16 @@
 {
   "assumptions": [
     "the blood binary on PATH is the real toolchain",
-    "code outside the gated package is not covered by its evidence"
+    "code outside the sealed package is not covered by its evidence"
   ],
   "requirements": [
-    { "id": "contract-required", "test": "parse_contract rejects a contract with no requirements" },
-    { "id": "contract-readable", "test": "parse_contract rejects bad json" },
+    { "id": "oath-required", "test": "parse_oath rejects an oath with no requirements" },
+    { "id": "oath-readable", "test": "parse_oath rejects bad json" },
     { "id": "exact-test-names", "test": "a requirement is not met by a longer test name" },
     { "id": "flaky-blocked", "test": "merge_flaky fails a step that only passes the second time" },
     { "id": "invariants-strict", "test": "parse rejects what it does not understand" },
     { "id": "evidence-tied-to-source", "test": "source_problem reports edited and absent source" },
-    { "id": "bundle-consistent", "test": "replay rejects a tampered step flag" },
+    { "id": "vial-consistent", "test": "replay rejects a tampered step flag" },
     { "id": "overlap-serialized", "test": "overlapping obligations share a worker" },
     { "id": "tests-not-edited", "test": "test blocks are left alone" }
   ]

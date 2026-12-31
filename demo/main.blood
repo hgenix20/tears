@@ -1,4 +1,4 @@
-/// A tiny Blood package used to exercise Tears's gate, contract, and verify.
+/// A tiny Blood package used to exercise Tears's seal, oath, and verify.
 namespace demo
 
 pub fn add(a: u64, b: u64) -> u64 { a + b }

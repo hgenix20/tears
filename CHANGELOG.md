@@ -3,6 +3,16 @@
 Each fix bumps the patch version in `src/package.blood` and `VERSION` in `src/main.blood`.
 A test fails if the two disagree.
 
+## 0.0.10
+
+- Renamed to fit the theme. There are no aliases, so rename the files and rerun the seal.
+  - command `gate` is now `seal`, and `contract` is now `oath`
+  - `tears.contract.json` is now `tears.oath.json`
+  - the evidence bundle is now a vial, `tears.vial.json`
+  - tests that notice no broken code are reported as crocodile tears
+- An unknown command exits 1. It used to print help and exit 0, which a caller would have
+  read as a pass.
+
 ## 0.0.9
 
 - Each required test must fail an assertion for at least one edit to the package's code,

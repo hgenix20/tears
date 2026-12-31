@@ -1,7 +1,7 @@
 # Contributing
 
 Tears is built in Blood and held to the same discipline it asks of AI builders: a change
-is not done until the contract passes.
+is not done until the oath passes.
 
 ## Setup
 
@@ -11,7 +11,7 @@ Install the Blood 0.0.28 toolchain, or use the toolchain image:
 docker run --rm -it -v "$(pwd):/work" -w /work/src blood-toolchain:0.0.28 bash
 ```
 
-## The gate
+## The seal
 
 Before any change is "done":
 
@@ -26,8 +26,8 @@ Then build and exercise the tool:
 
 ```sh
 blood build tears.main -o ../tears
-../tears gate demo
-../tears verify tears.evidence.json
+../tears seal demo
+../tears verify tears.vial.json
 ```
 
 ## Rules

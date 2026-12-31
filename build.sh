@@ -9,4 +9,4 @@ blood test
 blood build tears.main -o ../tears
 
 echo
-echo "Built ./tears. Try: ./tears gate demo"
+echo "Built ./tears. Try: ./tears seal demo"

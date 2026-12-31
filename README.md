@@ -1,9 +1,9 @@
 # Tears
 
-The contract-and-evidence layer for AI changes to [Blood](https://blood-lang.org).
+The oath-and-evidence layer for AI changes to [Blood](https://blood-lang.org).
 
-No change reaches a branch without a compiled contract, passing evidence, an enforced
-policy, and a replayable proof bundle. Blood makes claims about the program. Tears makes
+No change reaches a branch without a compiled oath, passing evidence, an enforced
+policy, and a replayable vial. Blood makes claims about the program. Tears makes
 claims about the act of building.
 
 Tears is written in Blood. The tool that verifies Blood code is itself Blood, so the
@@ -11,7 +11,7 @@ ecosystem dogfoods its own language.
 
 ## Status
 
-v0, built against Blood 0.0.28. Blood is pre-alpha; every evidence bundle records the
+v0, built against Blood 0.0.28. Blood is pre-alpha; every vial records the
 Blood version. See `DESIGN.md` for the claims, what is done, and the honest scope
 boundaries.
 
@@ -22,9 +22,9 @@ You need the Blood 0.0.28 toolchain (or the `blood-toolchain` Docker image).
 ```sh
 ./build.sh                      # check, lint, test, build ./tears
 ./tears version
-./tears gate demo               # check/lint/test + invariants, write tears.evidence.json
-./tears verify tears.evidence.json
-./tears contract demo           # map contract requirements to real tests
+./tears seal demo               # check/lint/test + invariants, write tears.vial.json
+./tears verify tears.vial.json
+./tears oath demo               # map oath requirements to real tests
 ```
 
 ## Commands
@@ -32,9 +32,9 @@ You need the Blood 0.0.28 toolchain (or the `blood-toolchain` Docker image).
 | Command | What it does |
 | --- | --- |
 | `version` | tears and blood versions |
-| `gate [target] [out]` | run blood check/lint/test (+ `tears.invariants.lp` via the solver), require a contract whose tests notice broken code, write an evidence bundle with a digest of the source |
-| `verify [bundle] [target]` | re-derive the result and hash, and check the source still matches; `target` overrides the recorded path |
-| `contract [target]` | map contract requirements to tests with exactly that name |
+| `seal [target] [out]` | run blood check/lint/test (+ `tears.invariants.lp` via the solver), require an oath whose tests notice broken code, write a vial with a digest of the source |
+| `verify [vial] [target]` | re-derive the result and hash, and check the source still matches; `target` overrides the recorded path |
+| `oath [target]` | map oath requirements to tests with exactly that name |
 | `solve [file]` | run the search solver on a `.lp` file |
 | `asp [file]` | run the reference oracle on a `.lp` file |
 | `schedule [file] [workers]` | spread obligations across workers, keeping overlapping ones together |
@@ -51,14 +51,23 @@ You need the Blood 0.0.28 toolchain (or the `blood-toolchain` Docker image).
 Correctness is proven by agreement (oracle vs solver on known, random, and edge-case
 programs), not by inspection.
 
-## Test strength
+## Names
 
-A required test counts only if it can fail. The gate copies the package to a temporary
+| Name | Meaning |
+| --- | --- |
+| oath | the contract: what the change must do, and the test for each requirement |
+| seal | run every check and record the result |
+| vial | the evidence file the seal writes |
+| crocodile tears | required tests that look real but notice no broken code |
+
+## Crocodile tears
+
+A required test counts only if it can fail. The seal copies the package to a temporary
 directory, edits the code (operators, numbers, strings, deleted statements), and runs the
-required tests. A test that never fails an assertion blocks the gate.
+required tests. A test that never fails an assertion blocks the seal.
 
 - Edited code is run. If the required tests touch files or start programs, so will the
-  edited version, with the same capabilities. Review those before gating.
+  edited version, with the same capabilities. Review those before sealing.
 - A test that only crashes on broken code does not count. Assert on the result.
 - Path dependencies outside the package are not copied, so such a package is blocked.
 - There are at most 24 runs. A large package may need fewer, more direct required tests.
@@ -73,7 +82,7 @@ access is impossible by construction, enforced by Blood's capability system.
 | Path | What |
 | --- | --- |
 | `src/` | the Tears package (Blood) |
-| `demo/`, `demo2/` | packages exercising the gate (demo2 has a failing contract) |
+| `demo/`, `demo2/` | packages exercising the seal (demo2 has a failing oath) |
 | `examples/` | `.lp` programs and an obligations file |
 | `DESIGN.md` | positioning, claims, scope boundaries |
 | `TEST_LIST.md` | the tests each claim must pass, with kill signals |

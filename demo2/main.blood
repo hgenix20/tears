@@ -1,5 +1,5 @@
-/// Fixture for the contract-failure path: code and tests are fine, but the contract
-/// names a test that does not exist, so the gate must fail.
+/// Fixture for the oath-failure path: code and tests are fine, but the oath
+/// names a test that does not exist, so the seal must fail.
 namespace demo2
 
 pub fn triple(n: u64) -> u64 { n * 3 }

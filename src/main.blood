@@ -1,12 +1,12 @@
-/// Tears · contract-and-evidence layer for AI changes to Blood.
+/// Tears · oath-and-evidence layer for AI changes to Blood.
 ///
-/// v0 scope: version check, gate (run blood check/lint/test and write an evidence
-/// bundle), verify (re-check a bundle's hash), and contract (map requirements to real
+/// v0 scope: version check, seal (run blood check/lint/test and write an evidence
+/// vial), verify (re-check a vial's hash), and oath (map requirements to real
 /// tests). No network: the package grants no `.Net` capability.
 namespace tears
 
-pub const VERSION: str = "0.0.9"
-pub const CONTRACT_FILE: str = "tears.contract.json"
+pub const VERSION: str = "0.0.10"
+pub const OATH_FILE: str = "tears.oath.json"
 
 // ── data ─────────────────────────────────────────────────────────────────────
 
@@ -20,14 +20,14 @@ pub struct Step {
 }
 
 @derive(std.Json)
-pub struct Bundle {
+pub struct Vial {
     pub tears: str,
     pub blood: str,
     pub target: str,
-    /// Digest of the target's files when the gate ran; see `source_digest`.
+    /// Digest of the target's files when the seal ran; see `source_digest`.
     pub source: str,
-    /// Contract status: "ok", "missing", "invalid" or "empty". Only "ok" can pass.
-    pub contract: str,
+    /// Oath status: "ok", "missing", "invalid" or "empty". Only "ok" can pass.
+    pub oath: str,
     pub steps: Vec<Step>,
     pub assumptions: Vec<str>,
     pub missing: Vec<str>,
@@ -43,7 +43,7 @@ pub struct Requirement {
 }
 
 @derive(std.Json)
-pub struct Contract {
+pub struct Oath {
     pub assumptions: Vec<str>,
     pub requirements: Vec<Requirement>,
 }
@@ -77,7 +77,7 @@ struct TestResults {
     choices: Vec<TestRun>,
 }
 
-/// A test as Blood names it, and as a contract names it.
+/// A test as Blood names it, and as an oath names it.
 struct NamedTest {
     full: str,
     bare: str,
@@ -150,7 +150,7 @@ fn blood_version() -> str needs { std.sys.Process } {
 
 // ── content hashing (deterministic, excludes the hash field) ─────────────────
 
-fn content(b: Bundle) -> std.bytes.Bytes {
+fn content(b: Vial) -> std.bytes.Bytes {
     let c = std.bytes.Bytes.new()
     c.push_str(b.tears)
     c.push_str("\n")
@@ -160,7 +160,7 @@ fn content(b: Bundle) -> std.bytes.Bytes {
     c.push_str("\n")
     c.push_str(b.source)
     c.push_str("\n")
-    c.push_str(b.contract)
+    c.push_str(b.oath)
     c.push_str("\n")
     for s in b.steps {
         c.push_str(s.name)
@@ -186,10 +186,10 @@ fn content(b: Bundle) -> std.bytes.Bytes {
     c
 }
 
-/// Files that are not input to the gate: hidden paths such as `.git`, and evidence
-/// bundles, which the gate itself may write into the target.
+/// Files that are not input to the seal: hidden paths such as `.git`, and evidence
+/// vials, which the seal itself may write into the target.
 fn is_evidence_input(rel: str) -> bool {
-    !rel.starts_with(".") && !rel.contains("/.") && !rel.ends_with(".evidence.json")
+    !rel.starts_with(".") && !rel.contains("/.") && !rel.ends_with(".vial.json")
 }
 
 /// Input files under `target`, relative to it, in path order.
@@ -233,8 +233,8 @@ fn source_digest(target: str) -> str needs { std.sys.Fs } fails { std.sys.IoErro
     hex(h.finish())?
 }
 
-/// None when `target` still matches the bundle, otherwise why it does not.
-fn source_problem(b: Bundle, target: str) -> Option<str> needs { std.sys.Fs } {
+/// None when `target` still matches the vial, otherwise why it does not.
+fn source_problem(b: Vial, target: str) -> Option<str> needs { std.sys.Fs } {
     let now: Option<str> = try { Option.Some { value: source_digest(target)? } } catch {
         std.sys.IoError { .. } => Option.None,
         std.Malformed { .. } => Option.None,
@@ -243,7 +243,7 @@ fn source_problem(b: Bundle, target: str) -> Option<str> needs { std.sys.Fs } {
         .Some { value: d } => if d == b.source {
             Option.None
         } else {
-            Option.Some { value: "source changed since the gate ran" }
+            Option.Some { value: "source changed since the seal ran" }
         },
         .None => Option.Some { value: "source could not be read" },
     }
@@ -257,46 +257,46 @@ fn run_step(move name: str, target: str) -> Step needs { std.sys.Process } {
     }
 }
 
-/// A contract plus how loading it went. `contract` is empty unless `status` is "ok".
-struct LoadedContract {
+/// An oath plus how loading it went. `oath` is empty unless `status` is "ok".
+struct LoadedOath {
     status: str,
-    contract: Contract,
+    oath: Oath,
 }
 
-fn no_contract(move status: str) -> LoadedContract {
-    LoadedContract {
+fn no_oath(move status: str) -> LoadedOath {
+    LoadedOath {
         status: status,
-        contract: Contract { assumptions: Vec.new<str>(), requirements: Vec.new<Requirement>() },
+        oath: Oath { assumptions: Vec.new<str>(), requirements: Vec.new<Requirement>() },
     }
 }
 
-/// Decode contract text. A contract with no requirements is "empty": it checks nothing,
-/// so accepting it would let a change through with no contract at all.
-fn parse_contract(text: str) -> LoadedContract {
-    let decoded: Option<Contract> = try { Option.Some { value: std.json.decode<Contract>(text)? } } catch {
+/// Decode oath text. An oath with no requirements is "empty": it checks nothing,
+/// so accepting it would let a change through with no oath at all.
+fn parse_oath(text: str) -> LoadedOath {
+    let decoded: Option<Oath> = try { Option.Some { value: std.json.decode<Oath>(text)? } } catch {
         std.json.Bad { .. } => Option.None,
     }
     match decoded {
         .Some { value: c } => if c.requirements.is_empty() {
-            no_contract("empty")
+            no_oath("empty")
         } else {
-            LoadedContract { status: "ok", contract: c }
+            LoadedOath { status: "ok", oath: c }
         },
-        .None => no_contract("invalid"),
+        .None => no_oath("invalid"),
     }
 }
 
-/// Load the target's contract. A file that exists but cannot be read is "invalid", so
-/// every outcome other than a usable contract blocks the gate.
-fn load_contract(target: str) -> LoadedContract needs { std.sys.Fs } {
-    let path = std.path.join(target, CONTRACT_FILE)
+/// Load the target's oath. A file that exists but cannot be read is "invalid", so
+/// every outcome other than a usable oath blocks the seal.
+fn load_oath(target: str) -> LoadedOath needs { std.sys.Fs } {
+    let path = std.path.join(target, OATH_FILE)
     match read_optional(path) {
-        .Some { value: t } => parse_contract(t),
+        .Some { value: t } => parse_oath(t),
         .None => {
             let exists = try { std.sys.Fs.exists(path)? } catch {
                 std.sys.IoError { .. } => true,
             }
-            no_contract(if exists { "invalid" } else { "missing" })
+            no_oath(if exists { "invalid" } else { "missing" })
         }
     }
 }
@@ -323,7 +323,7 @@ fn bare_test_name(full: str, ns: str) -> Option<str> {
 }
 
 /// The tests in the target. Any failure yields fewer names, never more,
-/// so a listing problem blocks the gate instead of passing it.
+/// so a listing problem blocks the seal instead of passing it.
 fn list_tests(target: str) -> Vec<NamedTest> needs { std.sys.Process, std.sys.Fs } {
     let names = Vec.new<NamedTest>()
     let out = match run("blood", ["test", "--list", "--json"].to_vec(), target) {
@@ -360,7 +360,7 @@ fn bare_names(tests: Vec<NamedTest>) -> Vec<str> {
 }
 
 /// Requirements whose test does not exist under exactly that name.
-fn unmapped(c: Contract, names: Vec<str>) -> Vec<Requirement> {
+fn unmapped(c: Oath, names: Vec<str>) -> Vec<Requirement> {
     let m = Vec.new<Requirement>()
     for r in c.requirements {
         if !has(names, r.test_name) {
@@ -370,7 +370,7 @@ fn unmapped(c: Contract, names: Vec<str>) -> Vec<Requirement> {
     m
 }
 
-fn missing_tests(c: Contract, names: Vec<str>) -> Vec<str> {
+fn missing_tests(c: Oath, names: Vec<str>) -> Vec<str> {
     let m = Vec.new<str>()
     for r in unmapped(c, names) {
         m.push(r.test_name.clone())
@@ -585,7 +585,7 @@ fn weak_tests(target: str, dir: str, names: Vec<str>) -> Option<Vec<str>> needs 
 /// Evidence that each required test checks something: it must fail an assertion for at
 /// least one edit to the package's code. The edits are made, and the edited code is run,
 /// only in a scratch copy.
-fn strength_step(target: str, c: Contract, tests: Vec<NamedTest>) -> Step needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+fn strength_step(target: str, c: Oath, tests: Vec<NamedTest>) -> Step needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
     let names = Vec.new<str>()
     for t in tests {
         for r in c.requirements {
@@ -606,13 +606,13 @@ fn strength_step(target: str, c: Contract, tests: Vec<NamedTest>) -> Step needs 
             for w in weak {
                 list = "${list}${w}\n"
             }
-            Step { name: "test strength", exit: if weak.is_empty() { 0 } else { 1 }, passed: weak.is_empty(), stdout: list, stderr: "" }
+            Step { name: "crocodile tears", exit: if weak.is_empty() { 0 } else { 1 }, passed: weak.is_empty(), stdout: list, stderr: "" }
         }
-        .None => Step { name: "test strength", exit: 1, passed: false, stdout: "", stderr: "the required tests do not pass in a copy of the package" },
+        .None => Step { name: "crocodile tears", exit: 1, passed: false, stdout: "", stderr: "the required tests do not pass in a copy of the package" },
     }
 }
 
-fn cmd_gate(target: str, out_path: str) -> u8 needs { std.sys.Process, std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError, std.Malformed } {
+fn cmd_seal(target: str, out_path: str) -> u8 needs { std.sys.Process, std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError, std.Malformed } {
     if !has_package(target) {
         emit("not a Blood package: ")?
         emit(target)?
@@ -649,12 +649,12 @@ fn cmd_gate(target: str, out_path: str) -> u8 needs { std.sys.Process, std.sys.S
         .None => (),
     }
 
-    let contract = load_contract(target)
+    let oath = load_oath(target)
     let tests = list_tests(target)
-    let missing = missing_tests(contract.contract, bare_names(tests))
-    let assumptions = contract.contract.assumptions.clone()
-    emit("contract: ")?
-    emit(contract.status)?
+    let missing = missing_tests(oath.oath, bare_names(tests))
+    let assumptions = oath.oath.assumptions.clone()
+    emit("oath: ")?
+    emit(oath.status)?
     emit("\n")?
     if !missing.is_empty() {
         emit("unmapped requirements: ")?
@@ -666,57 +666,57 @@ fn cmd_gate(target: str, out_path: str) -> u8 needs { std.sys.Process, std.sys.S
     }
 
     // Only worth running once everything it depends on has passed.
-    let ready = contract.status == "ok" && testres.passed && missing.is_empty()
+    let ready = oath.status == "ok" && testres.passed && missing.is_empty()
     let strength: Option<Step> = if ready {
-        Option.Some { value: strength_step(target, contract.contract, tests)? }
+        Option.Some { value: strength_step(target, oath.oath, tests)? }
     } else {
         Option.None
     }
     match strength {
         .Some { value: s } => {
-            emit("test strength: ")?
-            emit(if s.passed { "passed\n" } else { "failed, these required tests check nothing the gate could break:\n" })?
+            emit("crocodile tears: ")?
+            emit(if s.passed { "none\n" } else { "found, these required tests notice no broken code:\n" })?
             emit(s.stdout)?
             emit(s.stderr)?
         }
         .None => (),
     }
 
-    let passed = contract.status == "ok" && check.passed && lint.passed && testres.passed && missing.len() == 0
+    let passed = oath.status == "ok" && check.passed && lint.passed && testres.passed && missing.len() == 0
         && match inv_step { .Some { value: s } => s.passed, .None => true }
         && match strength { .Some { value: s } => s.passed, .None => false }
     if source_digest(target)? != source {
-        emit("source changed while the gate was running; no bundle written\n")?
+        emit("source changed while the seal was running; no vial written\n")?
         return 1
     }
-    let bundle = Bundle {
+    let vial = Vial {
         tears: VERSION.clone(),
         blood: blood_ver,
         target: target.clone(),
         source: source,
-        contract: contract.status.clone(),
+        oath: oath.status.clone(),
         steps: Vec.new<Step>(),
         assumptions: assumptions,
         missing: missing,
         result: if passed { "passed" } else { "failed" },
         hash: "",
     }
-    bundle.steps.push(check)
-    bundle.steps.push(lint)
-    bundle.steps.push(testres)
+    vial.steps.push(check)
+    vial.steps.push(lint)
+    vial.steps.push(testres)
     match inv_step {
-        .Some { value: s } => bundle.steps.push(s),
+        .Some { value: s } => vial.steps.push(s),
         .None => (),
     }
     match strength {
-        .Some { value: s } => bundle.steps.push(s),
+        .Some { value: s } => vial.steps.push(s),
         .None => (),
     }
-    let h = blake3_hex(content(bundle).view_of())?
-    bundle.hash = h.clone()
-    let json = std.json.encode(bundle)
+    let h = blake3_hex(content(vial).view_of())?
+    vial.hash = h.clone()
+    let json = std.json.encode(vial)
     std.sys.Fs.write_atomic(out_path, std.bytes.of_str(json))?
-    emit("bundle: ")?
+    emit("vial: ")?
     emit(out_path)?
     emit(" hash: ")?
     emit(h)?
@@ -724,9 +724,9 @@ fn cmd_gate(target: str, out_path: str) -> u8 needs { std.sys.Process, std.sys.S
     if passed { 0 } else { 1 }
 }
 
-/// Re-derive the bundle's result and hash from its own contents. Returns Some(err)
-/// when the bundle is internally inconsistent, None when it replays cleanly.
-fn replay(b: Bundle) -> Option<str> {
+/// Re-derive the vial's result and hash from its own contents. Returns Some(err)
+/// when the vial is internally inconsistent, None when it replays cleanly.
+fn replay(b: Vial) -> Option<str> {
     for s in b.steps {
         if s.passed != (s.exit == 0) {
             return Option.Some { value: "step passed flag disagrees with exit code" }
@@ -738,9 +738,9 @@ fn replay(b: Bundle) -> Option<str> {
             all_passed = false
         }
     }
-    let expect = if b.contract == "ok" && all_passed && b.missing.len() == 0 { "passed" } else { "failed" }
+    let expect = if b.oath == "ok" && all_passed && b.missing.len() == 0 { "passed" } else { "failed" }
     if b.result != expect {
-        return Option.Some { value: "result disagrees with steps or contract" }
+        return Option.Some { value: "result disagrees with steps or oath" }
     }
     let h = blake3_hex(content(b).view_of()) ?? "0"
     if h != b.hash {
@@ -749,51 +749,51 @@ fn replay(b: Bundle) -> Option<str> {
     Option.None
 }
 
-fn first_problem(b: Bundle, target: str) -> Option<str> needs { std.sys.Fs } {
+fn first_problem(b: Vial, target: str) -> Option<str> needs { std.sys.Fs } {
     match replay(b) {
         .Some { value: err } => Option.Some { value: err },
         .None => source_problem(b, target),
     }
 }
 
-/// Check a bundle against itself and against the source it claims to describe. `target`
-/// overrides the path recorded in the bundle, for a package that has moved.
+/// Check a vial against itself and against the source it claims to describe. `target`
+/// overrides the path recorded in the vial, for a package that has moved.
 fn cmd_verify(path: str, target: Option<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
     let text = read_text(path)?
-    let bundle: Option<Bundle> = try { Option.Some { value: std.json.decode<Bundle>(text)? } } catch {
+    let vial: Option<Vial> = try { Option.Some { value: std.json.decode<Vial>(text)? } } catch {
         std.json.Bad { .. } => Option.None,
     }
-    match bundle {
+    match vial {
         .Some { value: b } => match first_problem(b, target ?? b.target.clone()) {
             .Some { value: err } => {
-                emit("bundle replay failed: ")?
+                emit("vial replay failed: ")?
                 emit(err)?
                 emit("\n")?
                 1
             }
             .None => {
-                emit("bundle OK (")?
+                emit("vial OK (")?
                 emit(b.result)?
                 emit(")\n")?
                 0
             }
         },
         .None => {
-            emit("bundle is not valid Tears evidence\n")?
+            emit("vial is not valid Tears evidence\n")?
             1
         }
     }
 }
 
-fn cmd_contract(target: str) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
-    let loaded = load_contract(target)
+fn cmd_oath(target: str) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let loaded = load_oath(target)
     if loaded.status != "ok" {
-        emit("contract: ")?
+        emit("oath: ")?
         emit(loaded.status)?
         emit("\n")?
         return 1
     }
-    let c = loaded.contract
+    let c = loaded.oath
     let missing = unmapped(c, bare_names(list_tests(target)))
     for r in missing {
         emit("no test for ")?
@@ -803,7 +803,7 @@ fn cmd_contract(target: str) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.
         emit("\n")?
     }
     if missing.is_empty() {
-        emit("contract OK: ")?
+        emit("oath OK: ")?
         emit(num(c.requirements.len())?)?
         emit(" requirements mapped\n")?
         0
@@ -886,9 +886,9 @@ fn cmd_help() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     emit("\n\n")?
     emit("usage: tears <command> [target]\n")?
     emit("  version            show tears and blood versions\n")?
-    emit("  gate [target]      run blood check/lint/test, write evidence bundle\n")?
-    emit("  verify [bundle] [target]  re-check a bundle and that the source still matches\n")?
-    emit("  contract [target]  map contract requirements to real tests\n")?
+    emit("  seal [target]      run blood check/lint/test, write vial\n")?
+    emit("  verify [vial] [target]  re-check a vial and that the source still matches\n")?
+    emit("  oath [target]  map oath requirements to real tests\n")?
     emit("  bench              run the D7 planner proxy benchmark\n")?
     emit("  asp [file]         run the reference oracle on a .lp file (or a demo)\n")?
     emit("  solve [file]       run the search solver on a .lp file (or a demo)\n")?
@@ -897,24 +897,29 @@ fn cmd_help() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
 }
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError, std.Malformed, std.json.Bad, std.Overflow } {
-    let args = std.os.args()
+    dispatch(std.os.args())?
+}
+
+/// Run one command line. An unknown command exits 1: a caller reads 0 as "sealed", so a
+/// misspelled or renamed command must not look like a pass.
+fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError, std.Malformed, std.json.Bad, std.Overflow } {
     let cmd = if args.len() > 0 { args[0] } else { "help" }
     if cmd == "version" {
         return cmd_version()?
     }
-    if cmd == "gate" {
+    if cmd == "seal" {
         let target = if args.len() > 1 { args[1] } else { "." }
-        let out = if args.len() > 2 { args[2] } else { "tears.evidence.json" }
-        return cmd_gate(target, out)?
+        let out = if args.len() > 2 { args[2] } else { "tears.vial.json" }
+        return cmd_seal(target, out)?
     }
     if cmd == "verify" {
-        let bundle = if args.len() > 1 { args[1] } else { "tears.evidence.json" }
+        let vial = if args.len() > 1 { args[1] } else { "tears.vial.json" }
         let target: Option<str> = if args.len() > 2 { Option.Some { value: args[2].clone() } } else { Option.None }
-        return cmd_verify(bundle, target)?
+        return cmd_verify(vial, target)?
     }
-    if cmd == "contract" {
+    if cmd == "oath" {
         let target = if args.len() > 1 { args[1] } else { "." }
-        return cmd_contract(target)?
+        return cmd_oath(target)?
     }
     if cmd == "bench" {
         return d7()?
@@ -932,5 +937,12 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.
         let w = if args.len() > 2 { std.num.parse_u64(args[2])? } else { 2 }
         return cmd_schedule(file, w)?
     }
-    cmd_help()?
+    if cmd == "help" || cmd == "--help" || cmd == "-h" {
+        return cmd_help()?
+    }
+    emit("unknown command: ")?
+    emit(cmd)?
+    emit("\n\n")?
+    let _ = cmd_help()?
+    1
 }

@@ -1,4 +1,5 @@
 /tears
-/tears.evidence.json
+/tears.vial.json
 /src/package.lock
 *.tmp
+/tears.evidence.json
