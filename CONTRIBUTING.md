@@ -5,10 +5,12 @@ is not done until the oath passes.
 
 ## Setup
 
-Install the Blood 0.0.28 toolchain, or use the toolchain image:
+Tears is built and tested with Blood 0.0.28 on Linux x86-64. Blood changes quickly, so use
+that version:
 
 ```sh
-docker run --rm -it -v "$(pwd):/work" -w /work/src blood-toolchain:0.0.28 bash
+curl -fsSL https://blood-lang.org/install.sh -o install.sh   # read it before running it
+sh install.sh --version 0.0.28
 ```
 
 ## The seal
@@ -36,7 +38,6 @@ blood build tears.main -o ../tears
   test is a comment, not a feature.
 - Public copy never says "correct", "bug-free", or "cannot lie". Evidence is stated as
   proven / tested / open.
-- The package must keep granting no `.Net`. Network access stays impossible by
-  construction.
+- The package must keep granting no `.Net`, so Tears itself cannot open a connection.
 - Facts are observations with provenance. Never assume a closed-world default for an
   unknown; emit a probe or a question.

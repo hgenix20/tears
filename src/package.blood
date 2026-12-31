@@ -5,7 +5,7 @@
 /// not by convention.
 Package {
     name: "tears"
-    version: "0.0.11"
+    version: "0.0.12"
     entry: "tears.main"
     caps: [.Fs, .Process, .Stdio, .Env, .Clock]
     test_caps: [.Fs, .Process, .Stdio, .Env, .Clock]

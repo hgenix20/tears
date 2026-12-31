@@ -1,8 +1,7 @@
 # Example CI seal for Tears.
 #
 # This runs the Tears seals on a Blood package. It assumes the Blood toolchain is
-# available (a self-hosted runner, or a job that installs the release / mounts the
-# toolchain image). It is documentation of the intended seal, not a wired workflow.
+# available (a self-hosted runner, or a job that installs the release). It is documentation of the intended seal, not a wired workflow.
 name: tears-seal
 on: [pull_request]
 jobs:

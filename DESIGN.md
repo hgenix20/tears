@@ -8,13 +8,13 @@ Blood makes claims about the program. Tears makes claims about the act of buildi
 
 ## The three layers
 
-- **Blood** — the language. Fast, memory-safe, typed effects, verified. It is what AI
+- **Blood**: the language. Fast, memory-safe, typed effects, verified. It is what AI
   writes in.
-- **Tears** — this tool. Evaluation, evidence, and memory. It judges and seals a change
+- **Tears**: this tool. Evaluation, evidence, and memory. It judges and seals a change
   (oath, seal, replayable vial). It does not build.
-- **Sweat** — v0 built (narrow). The build/orchestration tool: it steers a change under
+- **Sweat**: v0 built (narrow). The build/orchestration tool: it steers a change under
   hard budgets and stops when off-track, and only calls it done when Tears seals it. It
-  drives; it does not grade. See the `sweat` repo.
+  drives; it does not grade. See [sweat](https://github.com/hgenix20/sweat).
 
 ## Claims and where they stand
 
@@ -38,13 +38,14 @@ Blood makes claims about the program. Tears makes claims about the act of buildi
   worker, with a disjointness post-condition.
 - `planner.blood`: the D7 proxy benchmark (greedy vs search, in model calls).
 
-## Roadmap, completed
+## Roadmap
 
 1. Oath coverage and assumption ledger in the seal (D1). done.
-2. Fact hardening: preflight for non-packages, flaky quarantine on the test step,
+2. Fact hardening: preflight for non-packages, flaky tests blocked on the test step,
    freshness by re-derivation (N3). done.
-3. Solver earns its place (D7): benchmark in model calls shows search closes more
-   coupled instances and proves unsat for free. done.
+3. Solver earns its place (D7): open. `bench` shows search solving instances that first-fit
+   misses, but it charges the two differently for attempts, so its call counts are not a
+   fair comparison, and no real coding task has been measured.
 4. Vials replay (D5) and disjoint scheduling (D6). done (scheduling modeled).
 5. Engine front-end, oracle, solver, scaling tests. done.
 

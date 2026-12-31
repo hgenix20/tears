@@ -7,17 +7,25 @@ policy, and a replayable vial. Blood makes claims about the program. Tears makes
 claims about the act of building.
 
 Tears is written in Blood. The tool that verifies Blood code is itself Blood, so the
-ecosystem dogfoods its own language.
+ecosystem uses its own language.
+
+Tears works on its own. It is also the last part of "I built this with Blood, Sweat, and
+Tears": [Sweat](https://github.com/hgenix20/sweat) drives the work, Tears judges it.
 
 ## Status
 
 v0, built against Blood 0.0.28. Blood is pre-alpha; every vial records the
-Blood version. See `DESIGN.md` for the claims, what is done, and the honest scope
-boundaries.
+Blood version. See `DESIGN.md` for what is done and what is not.
 
 ## Quick start
 
-You need the Blood 0.0.28 toolchain (or the `blood-toolchain` Docker image).
+Tears is built and tested with Blood 0.0.28 on Linux x86-64. Blood changes quickly, so use
+that version:
+
+```sh
+curl -fsSL https://blood-lang.org/install.sh -o install.sh   # read it before running it
+sh install.sh --version 0.0.28
+```
 
 ```sh
 ./build.sh                      # check, lint, test, build ./tears
@@ -50,8 +58,8 @@ You need the Blood 0.0.28 toolchain (or the `blood-toolchain` Docker image).
 - `src/stains.blood`: the history of runs.
 - `src/planner.blood`: the D7 benchmark.
 
-Correctness is proven by agreement (oracle vs solver on known, random, and edge-case
-programs), not by inspection.
+The solver is tested by comparing it with the oracle on known, random, and edge-case
+programs.
 
 ## Names
 

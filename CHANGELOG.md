@@ -3,6 +3,10 @@
 Each fix bumps the patch version in `src/package.blood` and `VERSION` in `src/main.blood`.
 A test fails if the two disagree.
 
+## 0.0.12
+
+- First public version. Install steps, license holder, and corrected claims in the docs.
+
 ## 0.0.11
 
 - Tears remembers. Each `tears seal` adds a stain to `.tears/stains.jsonl` in the package:
