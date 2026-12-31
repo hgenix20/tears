@@ -20,7 +20,7 @@ test "exit code mapping" {
 test "content is deterministic" {
     let b = Vial {
         tears: "0.0.1",
-        blood: "blood 0.0.28",
+        toolchain: "blood 0.0.28",
         target: ".",
         source: "",
         oath: "ok",
@@ -38,7 +38,7 @@ test "content is deterministic" {
 fn sealed_vial(passed: bool, exit: u64) -> Vial fails { std.Malformed } {
     let b = Vial {
         tears: "0.0.1",
-        blood: "blood 0.0.28",
+        toolchain: "blood 0.0.28",
         target: ".",
         source: "",
         oath: "ok",

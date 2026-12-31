@@ -5,7 +5,8 @@ cd "$(dirname "$0")/src"
 
 blood check
 blood lint
-blood test
+# The Rust tests need cargo and clippy.
+if cargo clippy --version >/dev/null 2>&1; then blood test; else blood test --skip-tag rust; fi
 blood build tears.main -o ../tears
 
 echo

@@ -1,0 +1,94 @@
+/// End-to-end seals of a small Rust package. They need cargo and clippy, so each is tagged
+/// `rust` and `build.sh` skips them where cargo is absent.
+namespace tears
+
+const RUST_TOML: str = "[package]\nname = \"fx\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"
+const RUST_LIB: str = "pub fn add(a: u64, b: u64) -> u64 {\n    a + b\n}\n\npub fn pick(i: usize) -> u64 {\n    [7, 8, 9][i + 1]\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn adds() {\n        assert_eq!(add(2, 3), 5);\n    }\n\n    #[test]\n    fn picks() {\n        assert!(pick(1) == 9, \"wrong item\");\n    }\n}\n"
+const RUST_IT: str = "#[test]\nfn adds_zero() {\n    assert_eq!(fx::add(0, 0), 0);\n}\n"
+const RUST_OATH: str = "{\"assumptions\":[],\"requirements\":[{\"id\":\"R1\",\"test\":\"adds\"},{\"id\":\"R2\",\"test\":\"picks\"},{\"id\":\"R3\",\"test\":\"adds_zero\"}]}"
+
+fn write_rust(dir: str, lib: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.join(dir, "src"))?
+    std.sys.Fs.make_dir_all(std.path.join(dir, "tests"))?
+    put(dir, "Cargo.toml", RUST_TOML)?
+    put(dir, "src/lib.rs", lib)?
+    put(dir, "tests/it.rs", RUST_IT)?
+    put(dir, OATH_FILE, RUST_OATH)?
+}
+
+fn seal_rust(lib: str) -> Sealed needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    provide { std.sys.Stdio.Null } {
+        let root = std.test.TempDir.with_prefix("tears-rust")?.keep()
+        let dir = std.path.join(root, "fx")
+        write_rust(dir, lib)?
+        let out = std.path.join(root, "out.json")
+        let code = cmd_seal(dir, out)?
+        let vial = std.json.decode<Vial>(read_text(out)?)?
+        std.sys.Fs.remove_tree(root)?
+        Sealed { code: code, vial: vial }
+    }
+}
+
+@tag("rust")
+@timeout(ms: 120000)
+test "rust: a sound package passes, and its vial goes stale with the source" {
+    provide { std.sys.Host } {
+        provide { std.sys.Stdio.Null } {
+            let root = std.test.TempDir.with_prefix("tears-rust")?.keep()
+            write_rust(root, RUST_LIB)?
+            let out = std.path.join(root, "tears.vial.json")
+            assert cmd_seal(root, out)? == 0
+            assert std.json.decode<Vial>(read_text(out)?)?.toolchain.starts_with("cargo ")
+            assert cmd_verify(out, Option.None)? == 0
+            put(root, "src/lib.rs", RUST_LIB.replace("a + b", "b + a"))?
+            assert cmd_verify(out, Option.None)? == 1
+            std.sys.Fs.remove_tree(root)?
+        }
+    }
+}
+
+@tag("rust")
+@timeout(ms: 120000)
+test "rust: an emptied required test is blocked" {
+    provide { std.sys.Host } {
+        let g = seal_rust(RUST_LIB.replace("assert_eq!(add(2, 3), 5);", "let _ = add(2, 3);"))?
+        assert g.code == 1
+        assert g.vial.steps[2].passed
+        assert g.vial.steps[3].stdout == "tests::adds\n"
+    }
+}
+
+@tag("rust")
+@timeout(ms: 120000)
+test "rust: a test that only crashes on broken code is blocked" {
+    provide { std.sys.Host } {
+        let g = seal_rust(RUST_LIB.replace("assert!(pick(1) == 9, \"wrong item\");", "let _ = pick(1);"))?
+        assert g.code == 1
+        assert g.vial.steps[3].stdout == "tests::picks\n"
+    }
+}
+
+@tag("rust")
+@timeout(ms: 120000)
+test "rust: broken code and lint warnings are blocked" {
+    provide { std.sys.Host } {
+        let g = seal_rust(RUST_LIB.replace("    a + b", "    return a - b;"))?
+        assert g.code == 1
+        assert !g.vial.steps[1].passed
+        assert !g.vial.steps[2].passed
+        assert g.vial.steps.len() == 3
+    }
+}
+
+test "rust: a listing gives function names and drops repeated ones" {
+    let t = rust_listing("a::tests::adds: test\nit: test\nit: test\nb: benchmark\n\n3 tests, 1 benchmark\n")
+    assert t.len() == 1
+    assert t[0].full == "a::tests::adds"
+    assert t[0].bare == "adds"
+}
+
+test "rust: only failures in the test itself count" {
+    let lines = [TestLines { path: "src/lib.rs", first: 5, last: 20 }].to_vec()
+    let out = "---- t::a stdout ----\n\nthread 't::a' (9) panicked at src/lib.rs:7:17:\nwrong\n\n---- t::b stdout ----\n\nthread 't::b' (9) panicked at src/lib.rs:2:1:\nindex out of bounds\n\n---- t::c stdout ----\nError: \"no\"\n\n---- d stdout ----\n\nthread 'd' panicked at tests/it.rs:1:1:\nx\n\nfailures:\n    t::a\n    t::b\n"
+    assert rust_noticed(out, lines) == ["t::a", "t::c", "d"].to_vec()
+}

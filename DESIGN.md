@@ -1,6 +1,6 @@
 # Tears design
 
-Positioning: **Tears is the oath-and-evidence layer for AI changes to Blood.**
+Positioning: **Tears is the oath-and-evidence layer for AI changes to Blood and Rust.**
 No change reaches a branch without a compiled oath, passing evidence, an enforced
 policy, and a replayable vial.
 
@@ -36,6 +36,7 @@ Blood makes claims about the program. Tears makes claims about the act of buildi
   against the oracle on known, random (3-atom and 5-atom), and edge-case programs.
 - `scheduler.blood`: groups obligations that share a symbol and keeps each group on one
   worker, with a disjointness post-condition.
+- `rust.blood`: the cargo commands and reports, so a Rust package gets the same seal.
 - `planner.blood`: the D7 proxy benchmark (greedy vs search, in model calls).
 
 ## Roadmap

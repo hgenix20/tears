@@ -1,0 +1,7 @@
+{
+  "assumptions": ["add and double stay within u64"],
+  "requirements": [
+    { "id": "R1", "test": "adds" },
+    { "id": "R2", "test": "doubles" }
+  ]
+}

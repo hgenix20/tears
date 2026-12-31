@@ -16,6 +16,7 @@ This file is for AI agents working on Tears.
 ## Before you call it done
 
 1. `blood check`, `blood lint`, `blood test` all pass.
+   The tests tagged `rust` need cargo and clippy. Without them, use `--skip-tag rust`.
 2. `blood build tears.main -o ../tears` succeeds.
 3. `../tears seal demo` and `../tears verify tears.vial.json` behave as expected.
 4. `./tears seal src` passes: Tears meets its own oath.

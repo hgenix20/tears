@@ -3,6 +3,14 @@
 Each fix bumps the patch version in `src/package.blood` and `VERSION` in `src/main.blood`.
 A test fails if the two disagree.
 
+## 0.0.13
+
+- Tears seals Rust packages, using cargo and clippy. See "Rust packages" in the README.
+- The check for crocodile tears also tries flipped conditions and `+=` / `-=`, in both
+  languages, so fewer good tests are blocked by mistake.
+- In a vial, `blood` is now `toolchain`. Vials from earlier versions no longer verify, so
+  seal again.
+
 ## 0.0.12
 
 - First public version. Install steps, license holder, and corrected claims in the docs.

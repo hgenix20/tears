@@ -246,7 +246,7 @@ fn describe(r: StainReport) -> str {
 /// package: old failures are not a verdict on the current code.
 fn cmd_stains(target: str, json: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
     if !has_package(target) {
-        emit("not a Blood package: ${target}\n")?
+        emit("not a Blood or Rust package: ${target}\n")?
         return 1
     }
     let report = stain_report(read_stains(target)?)

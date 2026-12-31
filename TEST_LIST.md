@@ -126,7 +126,7 @@ Every test has a pass condition and a kill signal.
 - Weighted or probabilistic planning, quantum, QUBO, LP.
 - Full clingo parity. Tears-LP is a small documented subset, and even that is optional
   until D7 passes.
-- Non-Blood languages.
+- Languages other than Blood and Rust.
 
 ## 4. Order to run
 

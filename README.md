@@ -1,6 +1,6 @@
 # Tears
 
-The oath-and-evidence layer for AI changes to [Blood](https://blood-lang.org).
+The oath-and-evidence layer for AI changes to [Blood](https://blood-lang.org) and Rust.
 
 No change reaches a branch without a compiled oath, passing evidence, an enforced
 policy, and a replayable vial. Blood makes claims about the program. Tears makes
@@ -14,8 +14,8 @@ Tears": [Sweat](https://github.com/hgenix20/sweat) drives the work, Tears judges
 
 ## Status
 
-v0, built against Blood 0.0.28. Blood is pre-alpha; every vial records the
-Blood version. See `DESIGN.md` for what is done and what is not.
+v0, built against Blood 0.0.28. Blood is pre-alpha; every vial records the toolchain
+version. See `DESIGN.md` for what is done and what is not.
 
 ## Quick start
 
@@ -33,6 +33,7 @@ sh install.sh --version 0.0.28
 ./tears seal demo               # check/lint/test + invariants, write tears.vial.json
 ./tears verify tears.vial.json
 ./tears oath demo               # map oath requirements to real tests
+./tears seal demo-rust          # the same seal on a Rust package
 ```
 
 ## Commands
@@ -40,7 +41,7 @@ sh install.sh --version 0.0.28
 | Command | What it does |
 | --- | --- |
 | `version` | tears and blood versions |
-| `seal [target] [out]` | run blood check/lint/test (+ `tears.invariants.lp` via the solver), require an oath whose tests notice broken code, write a vial with a digest of the source |
+| `seal [target] [out]` | run check, lint and test (+ `tears.invariants.lp` via the solver), require an oath whose tests notice broken code, write a vial with a digest of the source |
 | `verify [vial] [target]` | re-derive the result and hash, and check the source still matches; `target` overrides the recorded path |
 | `stains [target] [--json]` | what earlier seals found: what is still failing, how often, and what was fixed |
 | `oath [target]` | map oath requirements to tests with exactly that name |
@@ -55,6 +56,7 @@ sh install.sh --version 0.0.28
 - `src/solver.blood`: backtracking search with propagation, differentially tested against the oracle.
 - `src/scheduler.blood`: groups overlapping obligations onto one worker, with a disjointness post-condition.
 - `src/mutate.blood`: finds the code edits used to check that required tests notice.
+- `src/rust.blood`: the cargo commands and reports.
 - `src/stains.blood`: the history of runs.
 - `src/planner.blood`: the D7 benchmark.
 
@@ -83,6 +85,20 @@ required tests. A test that never fails an assertion blocks the seal.
 - Path dependencies outside the package are not copied, so such a package is blocked.
 - There are at most 24 runs. A large package may need fewer, more direct required tests.
 
+## Rust packages
+
+A folder with a `Cargo.toml` and no `package.blood` is sealed with cargo: `cargo check`,
+`cargo clippy -D warnings` and `cargo test`. The oath, vial, stains and crocodile tears work
+the same way. You still need Blood to build Tears, and clippy to seal.
+
+- An oath names the test function, such as `adds` for `tests::adds`. Two tests with the same
+  full name, for example in two files under `tests/`, do not count.
+- A test must fail in its own code: an assertion, an unwrap, a returned error, or an
+  expected panic that never came. A panic inside the code it calls does not count.
+- Every cargo command is `--offline`. Run `cargo fetch` first if the package has
+  dependencies.
+- One package at a time. Workspaces and path dependencies are not supported.
+
 ## Stains
 
 Every seal of a package adds one entry to `.tears/stains.jsonl` inside it. Nothing is sent
@@ -98,7 +114,7 @@ anywhere.
 ## Policy
 
 The package grants `.Fs .Process .Stdio .Env .Clock` and deliberately **not** `.Net`, so
-Tears itself has no way to open a connection. It does start `blood`, and the tests it runs
+Tears itself has no way to open a connection. It does start `blood` or `cargo`, and the tests it runs
 have whatever capabilities the target package grants them.
 
 ## Layout
@@ -107,6 +123,7 @@ have whatever capabilities the target package grants them.
 | --- | --- |
 | `src/` | the Tears package (Blood) |
 | `demo/`, `demo2/` | packages exercising the seal (demo2 has a failing oath) |
+| `demo-rust/` | a Rust package that passes the seal |
 | `examples/` | `.lp` programs and an obligations file |
 | `DESIGN.md` | positioning, claims, scope boundaries |
 | `TEST_LIST.md` | the tests each claim must pass, with kill signals |

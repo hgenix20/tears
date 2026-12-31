@@ -3,3 +3,4 @@
 /src/package.lock
 *.tmp
 /tears.evidence.json
+target/

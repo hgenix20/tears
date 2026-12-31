@@ -18,7 +18,7 @@ pub struct Site {
     pub kind: u64,
 }
 
-pub const KINDS: u64 = 7
+pub const KINDS: u64 = 8
 
 struct Swap {
     old: str,
@@ -38,6 +38,8 @@ fn swaps() -> Vec<Swap> {
     }
     // `0 + 0` survives a sign swap and has no digits when the operands are names.
     v.push(Swap { old: " + ", new: " + 1 + ", kind: 3 })
+    v.push(Swap { old: " += ", new: " -= ", kind: 7 })
+    v.push(Swap { old: " -= ", new: " += ", kind: 7 })
     v
 }
 
@@ -58,21 +60,21 @@ fn is_word(b: u8) -> bool {
 }
 
 /// Index just past the string literal that opens at `i`. An interpolation `${...}` may
-/// itself contain quotes, so it is skipped by matching braces.
-fn string_end(src: str, i: u64) -> u64 {
+/// itself contain quotes, so it is skipped by matching braces. Rust strings have none.
+fn string_end(src: str, i: u64, rust: bool) -> u64 {
     let j = i + 1
     let depth = 0u64
     while j < src.len() {
         let b = src.byte(j)
         // A backslash starts an escape, and `$$` is a literal dollar sign.
-        if b == '\\' || at(src, j, "$$$$") {
+        if b == '\\' || (!rust && at(src, j, "$$$$")) {
             j += 2
             continue
         }
         if depth == 0 && b == '"' {
             return j + 1
         }
-        if b == '$' && at(src, j + 1, "{") {
+        if !rust && b == '$' && at(src, j + 1, "{") {
             depth += 1
             j += 2
             continue
@@ -88,8 +90,18 @@ fn string_end(src: str, i: u64) -> u64 {
     src.len()
 }
 
-/// Index just past the character literal that opens at `i`.
-fn char_end(src: str, i: u64) -> u64 {
+/// Index just past the character literal that opens at `i`. In Rust the quote may start a
+/// lifetime instead, and then only the quote is skipped.
+fn char_end(src: str, i: u64, rust: bool) -> u64 {
+    if rust && !at(src, i + 1, "\\") {
+        let ascii = i + 1 < src.len() && src.byte(i + 1) < 128
+        for n in 2u64..6 {
+            if at(src, i + n, "'") && (n == 2 || !ascii) {
+                return i + n + 1
+            }
+        }
+        return i + 1
+    }
     let j = if at(src, i + 1, "\\") { i + 3 } else { i + 2 }
     while j < src.len() && src.byte(j) != '\'' && src.byte(j) != '\n' {
         j += 1
@@ -97,20 +109,89 @@ fn char_end(src: str, i: u64) -> u64 {
     if j < src.len() { j + 1 } else { src.len() }
 }
 
+/// Index just past the Rust raw string, block comment or attribute that opens at `i`, or
+/// `i` when there is none.
+fn rust_skip(src: str, i: u64) -> u64 {
+    let j = i
+    if at(src, i, "/*") {
+        let depth = 0u64
+        while j < src.len() {
+            if at(src, j, "/*") {
+                depth += 1
+                j += 2
+            } else if at(src, j, "*/") {
+                depth -= 1
+                j += 2
+                if depth == 0 {
+                    return j
+                }
+            } else {
+                j += 1
+            }
+        }
+        return src.len()
+    }
+    if at(src, i, "#[") || at(src, i, "#![") {
+        let depth = 0u64
+        while j < src.len() {
+            let b = src.byte(j)
+            if b == '"' {
+                j = string_end(src, j, true)
+                continue
+            }
+            if b == '[' {
+                depth += 1
+            }
+            if b == ']' {
+                depth -= 1
+                if depth == 0 {
+                    return j + 1
+                }
+            }
+            j += 1
+        }
+        return src.len()
+    }
+    if !at(src, i, "r\"") && !at(src, i, "r#") {
+        return i
+    }
+    j += 1
+    let close = "\""
+    while at(src, j, "#") {
+        close = "${close}#"
+        j += 1
+    }
+    // `r#name` is an identifier.
+    if !at(src, j, "\"") {
+        return i
+    }
+    j += 1
+    while j < src.len() && !at(src, j, close) {
+        j += 1
+    }
+    if j < src.len() { j + close.len() } else { src.len() }
+}
+
+/// Whether a Rust attribute says that what follows is test code.
+fn marks_test(attribute: str) -> bool {
+    attribute == "#[test]" || attribute.starts_with("#[cfg(test") || attribute.starts_with("#[cfg(all(test") || attribute.contains("::test")
+}
+
 /// Length of the statement at `i` if it can be deleted: a `return`, `fail` or bare call
-/// that fits on its line. Returns 0 for anything else.
-fn deletable(src: str, i: u64) -> u64 {
+/// that fits on its line. A bare call in Rust must end in a semicolon, since otherwise it is
+/// a value. Returns 0 for anything else.
+fn deletable(src: str, i: u64, rust: bool) -> u64 {
     let end = i
     let open = 0u64
     let calls = false
     while end < src.len() && src.byte(end) != '\n' {
         let b = src.byte(end)
         if b == '"' {
-            end = string_end(src, end)
+            end = string_end(src, end, rust)
             continue
         }
         if b == '\'' {
-            end = char_end(src, end)
+            end = char_end(src, end, rust)
             continue
         }
         if at(src, end, " = ") || at(src, end, "//") {
@@ -139,7 +220,11 @@ fn deletable(src: str, i: u64) -> u64 {
             return 0
         }
     }
-    let last = if end > i { src.byte(end - 1) } else { ' ' }
+    let tail = if rust { 2u64 } else { 1u64 }
+    if end < i + tail || (rust && src.byte(end - 1) != ';') {
+        return 0
+    }
+    let last = src.byte(end - tail)
     if calls && is_word(src.byte(i)) && (last == ')' || last == '?') { end - i } else { 0 }
 }
 
@@ -152,8 +237,18 @@ fn ends_block(src: str, i: u64) -> bool {
     at(src, j, "}")
 }
 
-/// Every edit worth trying in `src`, in source order.
-pub fn sites(src: str, file: u64) -> Vec<Site> {
+pub struct Scan {
+    /// Every edit worth trying, in source order.
+    pub sites: Vec<Site>,
+    /// First and last line of each block of test code.
+    pub tests: Vec<(u64, u64)>,
+}
+
+pub fn scan(src: str, file: u64, rust: bool) -> Scan {
+    let tests = Vec.new<(u64, u64)>()
+    // Where the current test block opened.
+    let test_line = 0u64
+    let test_depth = 0u64
     let out = Vec.new<Site>()
     let table = swaps()
     let line = 1u64
@@ -165,12 +260,14 @@ pub fn sites(src: str, file: u64) -> Vec<Site> {
         let b = src.byte(i)
         let line_start = i == 0 || src.byte(i - 1) == '\n'
         let word_start = i == 0 || !is_word(src.byte(i - 1))
-        if line_start && depth == 0 && at(src, i, "test \"") {
+        if !rust && line_start && depth == 0 && at(src, i, "test \"") {
             in_test = true
+            test_line = line
+            test_depth = 0
         }
         if fresh_line && b != ' ' {
             fresh_line = false
-            let len = if in_test || depth == 0 { 0 } else { deletable(src, i) }
+            let len = if in_test || depth == 0 { 0 } else { deletable(src, i, rust) }
             if len > 0 {
                 // A call that ends a block may be its value. Deleting that is a type error
                 // reported at the top of the function, which would sink the whole batch.
@@ -178,6 +275,21 @@ pub fn sites(src: str, file: u64) -> Vec<Site> {
                 let kind = if !jumps && ends_block(src, i + len) { 6 } else { 5 }
                 out.push(Site { file: file, line: line, start: i, len: len, text: "", kind: kind })
             }
+        }
+        let skip = if rust && (word_start || b == '#' || b == '/') { rust_skip(src, i) } else { i }
+        if skip > i {
+            if !in_test && b == '#' && marks_test(src[i..skip]) {
+                in_test = true
+                test_line = line
+                test_depth = depth
+            }
+            for k in i..skip {
+                if src.byte(k) == '\n' {
+                    line += 1
+                }
+            }
+            i = skip
+            continue
         }
         if at(src, i, "//") {
             while i < src.len() && src.byte(i) != '\n' {
@@ -189,7 +301,7 @@ pub fn sites(src: str, file: u64) -> Vec<Site> {
             if !in_test {
                 out.push(Site { file: file, line: line, start: i + 1, len: 0, text: "x", kind: 2 })
             }
-            let end = string_end(src, i)
+            let end = string_end(src, i, rust)
             for k in i..end {
                 if src.byte(k) == '\n' {
                     line += 1
@@ -199,7 +311,7 @@ pub fn sites(src: str, file: u64) -> Vec<Site> {
             continue
         }
         if b == '\'' {
-            i = char_end(src, i)
+            i = char_end(src, i, rust)
             continue
         }
         if b == '\n' {
@@ -211,9 +323,15 @@ pub fn sites(src: str, file: u64) -> Vec<Site> {
         }
         if b == '}' && depth > 0 {
             depth -= 1
-            if depth == 0 {
+            if in_test && depth == test_depth {
                 in_test = false
+                tests.push((test_line, line))
             }
+        }
+        // `#[cfg(test)] use x;` has no block.
+        if rust && in_test && b == ';' && depth == test_depth {
+            in_test = false
+            tests.push((test_line, line))
         }
         if !in_test {
             if b == ' ' {
@@ -226,6 +344,9 @@ pub fn sites(src: str, file: u64) -> Vec<Site> {
             if word_start && b >= '0' && b <= '9' && (i == 0 || src.byte(i - 1) != '.') {
                 out.push(Site { file: file, line: line, start: i, len: 0, text: "1", kind: 1 })
             }
+            if word_start && at(src, i, "if ") && !at(src, i, "if let ") && !at(src, i, "if !") {
+                out.push(Site { file: file, line: line, start: i + 3, len: 0, text: "!", kind: 7 })
+            }
             if word_start && at(src, i, "true") {
                 out.push(Site { file: file, line: line, start: i, len: 4, text: "false", kind: 4 })
             }
@@ -235,11 +356,11 @@ pub fn sites(src: str, file: u64) -> Vec<Site> {
         }
         i += 1
     }
-    out
+    Scan { sites: out, tests: tests }
 }
 
 /// Apply the sites that belong to `file`. They must be in source order and not overlap,
-/// which holds for any run of same-kind sites from `sites`; a site that starts inside
+/// which holds for any run of same-kind sites from `scan`; a site that starts inside
 /// the previous one is skipped.
 pub fn apply(src: str, batch: Vec<Site>, file: u64) -> str {
     let out = ""

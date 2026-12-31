@@ -1,0 +1,142 @@
+/// Rust packages get the same seal as Blood ones, with cargo doing the work. Every cargo
+/// command is `--offline`, so dependencies must already be downloaded.
+namespace tears
+
+/// The cargo command for a seal step.
+fn cargo_step(name: str) -> Vec<str> {
+    if name == "lint" {
+        return ["clippy", "--offline", "--all-targets", "--", "-D", "warnings"].to_vec()
+    }
+    if name == "test" {
+        return ["test", "--offline"].to_vec()
+    }
+    ["check", "--offline", "--all-targets"].to_vec()
+}
+
+/// Tests in `cargo test -- --list` output. The bare name is the function's own name. A
+/// name listed twice is left out: cargo cannot run one without the other, so an emptied
+/// copy could hide behind a real one.
+fn rust_listing(out: str) -> Vec<NamedTest> {
+    let all = Vec.new<str>()
+    for line in out.lines() {
+        if line.ends_with(": test") {
+            all.push(line[0..line.len() - 6].clone())
+        }
+    }
+    let tests = Vec.new<NamedTest>()
+    for full in all {
+        let copies = 0u64
+        for other in all {
+            if other == full {
+                copies += 1
+            }
+        }
+        let parts = full.split("::")
+        if copies == 1 {
+            tests.push(NamedTest { full: full.clone(), bare: parts[parts.len() - 1].clone() })
+        }
+    }
+    tests
+}
+
+/// Whether a whole file is test code, by cargo's folders and the usual file names.
+fn is_rust_test_file(path: str) -> bool {
+    for dir in ["tests/", "benches/", "examples/"] {
+        if path.starts_with(dir) || path.contains("/${dir}") {
+            return true
+        }
+    }
+    let parts = path.split("/")
+    let name = parts[parts.len() - 1]
+    name == "tests.rs" || name == "test.rs" || name.ends_with("_tests.rs") || name.ends_with("_test.rs")
+}
+
+/// Lines `first` to `last` of `path` are test code.
+struct TestLines {
+    path: str,
+    first: u64,
+    last: u64,
+}
+
+/// Whether the panic on `line`, `... panicked at src/lib.rs:7:17:`, came from test code.
+fn panic_in_test(line: str, tests: Vec<TestLines>) -> bool {
+    let halves = line.split(" panicked at ")
+    if halves.len() < 2 {
+        return false
+    }
+    let place = halves[1].split(":")
+    if place.len() < 3 {
+        return false
+    }
+    if is_rust_test_file(place[0]) {
+        return true
+    }
+    let n = std.num.parse_u64(place[1]) ?? 0
+    for t in tests {
+        if t.path == place[0] && n >= t.first && n <= t.last {
+            return true
+        }
+    }
+    false
+}
+
+/// Required tests that noticed something in a `cargo test` report: an assertion or unwrap
+/// in the test itself, a returned error, or a panic that was expected and did not come. A
+/// panic inside the code under test does not count: a test that only calls the code would
+/// panic too.
+fn rust_noticed(out: str, tests: Vec<TestLines>) -> Vec<str> {
+    let seen = Vec.new<str>()
+    let name = ""
+    let panicked = false
+    let counts = false
+    for line in out.lines() {
+        let header = line.starts_with("---- ") && line.ends_with(" stdout ----")
+        if header || line == "failures:" {
+            if !name.is_empty() && (counts || !panicked) {
+                seen.push(name.clone())
+            }
+            name = if header { line[5..line.len() - 12].clone() } else { "" }
+            panicked = false
+            counts = false
+        }
+        if line.contains(" panicked at ") {
+            panicked = true
+            counts = counts || panic_in_test(line, tests)
+        }
+        if line.starts_with("note: panic did not contain expected string") {
+            counts = true
+        }
+    }
+    seen
+}
+
+/// Lines of a compiler report that are errors. Edits often cause warnings too, and those
+/// edits are fine.
+fn error_lines(report: str) -> str {
+    let out = ""
+    for line in report.lines() {
+        if line.contains(": error") {
+            out = "${out}${line}\n"
+        }
+    }
+    out
+}
+
+/// Run the named tests against edited code in `dir`. Returns the tests that noticed, and
+/// the compiler's errors. The run is cut off after 10 seconds, since an edit can make a
+/// loop endless. `timeout` also stops the test program cargo started.
+fn run_rust_tests(dir: str, names: Vec<str>, tests: Vec<TestLines>) -> (Vec<str>, str) needs { std.sys.Process } {
+    match run("cargo", ["test", "--offline", "--tests", "--no-run", "--message-format", "short"].to_vec(), dir) {
+        .Some { value: (0, _, _) } => (),
+        .Some { value: (_, out, err) } => return (Vec.new<str>(), error_lines("${out}\n${err}")),
+        .None => return (Vec.new<str>(), ""),
+    }
+    let args = ["-k", "1", "10", "cargo", "test", "--offline", "--tests", "--no-fail-fast", "--", "--exact"].to_vec()
+    for n in names {
+        args.push(n.clone())
+    }
+    match run("timeout", args, dir) {
+        .Some { value: (_, out, _) } => (rust_noticed(out, tests), ""),
+        .None => (Vec.new<str>(), ""),
+    }
+}
