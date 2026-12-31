@@ -27,7 +27,7 @@ struct Sealed {
 
 /// Write the fixture, replace one file, and seal it. The temporary directory is removed
 /// on success and left behind for inspection when something fails.
-fn seal_with(name: str, body: str) -> Sealed needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+fn seal_with(name: str, body: str) -> Sealed needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
     provide { std.sys.Stdio.Null } {
         let root = std.test.TempDir.with_prefix("tears-seal")?.keep()
         let dir = std.path.join(root, "fx")

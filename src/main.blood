@@ -5,7 +5,7 @@
 /// tests). No network: the package grants no `.Net` capability.
 namespace tears
 
-pub const VERSION: str = "0.0.10"
+pub const VERSION: str = "0.0.11"
 pub const OATH_FILE: str = "tears.oath.json"
 
 // ── data ─────────────────────────────────────────────────────────────────────
@@ -612,7 +612,7 @@ fn strength_step(target: str, c: Oath, tests: Vec<NamedTest>) -> Step needs { st
     }
 }
 
-fn cmd_seal(target: str, out_path: str) -> u8 needs { std.sys.Process, std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError, std.Malformed } {
+fn cmd_seal(target: str, out_path: str) -> u8 needs { std.sys.Process, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
     if !has_package(target) {
         emit("not a Blood package: ")?
         emit(target)?
@@ -716,6 +716,9 @@ fn cmd_seal(target: str, out_path: str) -> u8 needs { std.sys.Process, std.sys.S
     vial.hash = h.clone()
     let json = std.json.encode(vial)
     std.sys.Fs.write_atomic(out_path, std.bytes.of_str(json))?
+    if !remember(target, vial) {
+        emit("stains: this run could not be recorded\n")?
+    }
     emit("vial: ")?
     emit(out_path)?
     emit(" hash: ")?
@@ -889,6 +892,7 @@ fn cmd_help() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     emit("  seal [target]      run blood check/lint/test, write vial\n")?
     emit("  verify [vial] [target]  re-check a vial and that the source still matches\n")?
     emit("  oath [target]  map oath requirements to real tests\n")?
+    emit("  stains [target] [--json]  what failed before, and what fixed it\n")?
     emit("  bench              run the D7 planner proxy benchmark\n")?
     emit("  asp [file]         run the reference oracle on a .lp file (or a demo)\n")?
     emit("  solve [file]       run the search solver on a .lp file (or a demo)\n")?
@@ -896,13 +900,13 @@ fn cmd_help() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     0
 }
 
-pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError, std.Malformed, std.json.Bad, std.Overflow } {
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, std.Malformed, std.json.Bad, std.Overflow } {
     dispatch(std.os.args())?
 }
 
 /// Run one command line. An unknown command exits 1: a caller reads 0 as "sealed", so a
 /// misspelled or renamed command must not look like a pass.
-fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError, std.Malformed, std.json.Bad, std.Overflow } {
+fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, std.Malformed, std.json.Bad, std.Overflow } {
     let cmd = if args.len() > 0 { args[0] } else { "help" }
     if cmd == "version" {
         return cmd_version()?
@@ -920,6 +924,16 @@ fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Pro
     if cmd == "oath" {
         let target = if args.len() > 1 { args[1] } else { "." }
         return cmd_oath(target)?
+    }
+    if cmd == "stains" {
+        let json = has(args, "--json")
+        let target = "."
+        for i in 1..args.len() {
+            if args[i] != "--json" {
+                target = args[i]
+            }
+        }
+        return cmd_stains(target, json)?
     }
     if cmd == "bench" {
         return d7()?

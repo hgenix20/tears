@@ -34,6 +34,7 @@ You need the Blood 0.0.28 toolchain (or the `blood-toolchain` Docker image).
 | `version` | tears and blood versions |
 | `seal [target] [out]` | run blood check/lint/test (+ `tears.invariants.lp` via the solver), require an oath whose tests notice broken code, write a vial with a digest of the source |
 | `verify [vial] [target]` | re-derive the result and hash, and check the source still matches; `target` overrides the recorded path |
+| `stains [target] [--json]` | what earlier seals found: what is still failing, how often, and what was fixed |
 | `oath [target]` | map oath requirements to tests with exactly that name |
 | `solve [file]` | run the search solver on a `.lp` file |
 | `asp [file]` | run the reference oracle on a `.lp` file |
@@ -46,6 +47,7 @@ You need the Blood 0.0.28 toolchain (or the `blood-toolchain` Docker image).
 - `src/solver.blood`: backtracking search with propagation, differentially tested against the oracle.
 - `src/scheduler.blood`: groups overlapping obligations onto one worker, with a disjointness post-condition.
 - `src/mutate.blood`: finds the code edits used to check that required tests notice.
+- `src/stains.blood`: the history of runs.
 - `src/planner.blood`: the D7 benchmark.
 
 Correctness is proven by agreement (oracle vs solver on known, random, and edge-case
@@ -58,6 +60,7 @@ programs), not by inspection.
 | oath | the contract: what the change must do, and the test for each requirement |
 | seal | run every check and record the result |
 | vial | the evidence file the seal writes |
+| stains | what earlier runs leave behind: the history of failures and fixes |
 | crocodile tears | required tests that look real but notice no broken code |
 
 ## Crocodile tears
@@ -72,10 +75,23 @@ required tests. A test that never fails an assertion blocks the seal.
 - Path dependencies outside the package are not copied, so such a package is blocked.
 - There are at most 24 runs. A large package may need fewer, more direct required tests.
 
+## Stains
+
+Every seal of a package adds one entry to `.tears/stains.jsonl` inside it. Nothing is sent
+anywhere.
+
+- **Kept out of git.** Failure output can contain private paths or values, so `.tears/`
+  comes with a `.gitignore` that ignores the whole folder. To share a project's stains,
+  delete `.tears/.gitignore`. Tears will not put it back.
+- **Limited.** The last 100 runs are kept, with up to 2000 bytes of output per failure.
+- **History, not evidence.** Stains never change whether a seal passes. The vial is the
+  evidence.
+
 ## Policy
 
-The package grants `.Fs .Process .Stdio .Env` and deliberately **not** `.Net`. Network
-access is impossible by construction, enforced by Blood's capability system.
+The package grants `.Fs .Process .Stdio .Env .Clock` and deliberately **not** `.Net`, so
+Tears itself has no way to open a connection. It does start `blood`, and the tests it runs
+have whatever capabilities the target package grants them.
 
 ## Layout
 

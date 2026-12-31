@@ -3,6 +3,14 @@
 Each fix bumps the patch version in `src/package.blood` and `VERSION` in `src/main.blood`.
 A test fails if the two disagree.
 
+## 0.0.11
+
+- Tears remembers. Each `tears seal` adds a stain to `.tears/stains.jsonl` in the package:
+  what passed, what failed, and the failure output.
+- `tears stains [target]` shows what is still failing and what was fixed. `--json` gives the
+  same history to other tools.
+- The package now needs the `.Clock` capability, to date each run.
+
 ## 0.0.10
 
 - Renamed to fit the theme. There are no aliases, so rename the files and rerun the seal.

@@ -1,0 +1,255 @@
+/// Stains: what earlier seals leave behind. Each seal adds one line to
+/// `.tears/stains.jsonl` in the package, so a person or a tool such as Sweat can see
+/// what already failed, how often, and which run fixed it.
+///
+/// Stains are history, not evidence: they never affect whether a seal passes, and
+/// anyone can edit them. The folder is hidden, so it is not part of the source digest,
+/// and it carries its own `.gitignore`, because failure output can hold private paths
+/// or values. To share stains, delete that `.gitignore`; Tears does not put it back.
+namespace tears
+
+const STAINS_DIR: str = ".tears"
+const STAINS_FILE: str = ".tears/stains.jsonl"
+/// Older runs are dropped past this many.
+const MAX_STAINS: u64 = 100
+/// Longer failure output is shortened to this many bytes.
+const MAX_STAIN_OUTPUT: u64 = 2000
+
+@derive(std.Json, std.Eq)
+pub struct Failure {
+    pub check: str,
+    pub output: str,
+}
+
+/// One run of `tears seal`. A check that did not run is in neither list, so skipping a
+/// check is never mistaken for fixing it.
+@derive(std.Json, std.Eq)
+pub struct Stain {
+    pub at: str,
+    pub source: str,
+    pub result: str,
+    pub passed: Vec<str>,
+    pub failed: Vec<Failure>,
+}
+
+/// A run of failures of one check, up to the run that fixed it.
+@derive(std.Json, std.Eq)
+pub struct Spell {
+    pub check: str,
+    pub times: u64,
+    /// How many different versions of the source failed.
+    pub versions: u64,
+    pub first: str,
+    pub last: str,
+    /// When it was fixed, or "" while it is still failing.
+    pub fixed: str,
+    /// Output of the latest failure.
+    pub output: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct StainReport {
+    pub runs: u64,
+    pub sealed: u64,
+    pub open: Vec<Spell>,
+    pub fixed: Vec<Spell>,
+    /// Lines that could not be read.
+    pub unreadable: u64,
+}
+
+struct StainLog {
+    stains: Vec<Stain>,
+    unreadable: u64,
+}
+
+/// `s` cut to at most `max` bytes, between characters, with a note when shortened.
+fn shorten(s: str, max: u64) -> str {
+    if s.len() <= max {
+        return s.clone()
+    }
+    let end = max
+    while end > 0 && s.byte(end) & 0xc0 == 0x80 {
+        end -= 1
+    }
+    "${s[0..end]}\n[shortened]"
+}
+
+fn stain_of(v: Vial, move at: str) -> Stain {
+    let passed = Vec.new<str>()
+    let failed = Vec.new<Failure>()
+    if v.oath == "ok" && v.missing.is_empty() {
+        passed.push("oath")
+    } else {
+        let why = if v.oath == "ok" { "no test named:" } else { "${OATH_FILE} is ${v.oath}" }
+        for m in v.missing {
+            why = "${why}\n${m}"
+        }
+        failed.push(Failure { check: "oath", output: shorten(why, MAX_STAIN_OUTPUT) })
+    }
+    for s in v.steps {
+        if s.passed {
+            passed.push(s.name.clone())
+        } else {
+            failed.push(Failure { check: s.name.clone(), output: shorten("${s.stdout}${s.stderr}", MAX_STAIN_OUTPUT) })
+        }
+    }
+    Stain { at: at, source: v.source.clone(), result: v.result.clone(), passed: passed, failed: failed }
+}
+
+fn parse_stains(text: str) -> StainLog {
+    let log = StainLog { stains: Vec.new<Stain>(), unreadable: 0 }
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            continue
+        }
+        let stain: Option<Stain> = try { Option.Some { value: std.json.decode<Stain>(line)? } } catch {
+            std.json.Bad { .. } => Option.None,
+        }
+        match stain {
+            .Some { value: s } => log.stains.push(s),
+            .None => log.unreadable += 1,
+        }
+    }
+    log
+}
+
+/// The package's stains; empty when it has none yet.
+fn read_stains(target: str) -> StainLog needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let path = std.path.join(target, STAINS_FILE)
+    if !std.sys.Fs.exists(path)? {
+        return parse_stains("")
+    }
+    parse_stains(read_text(path)?)
+}
+
+/// Add a stain, dropping the oldest past the limit. The file is replaced whole, so an
+/// interrupted write leaves the old one. Two seals of one package at the same moment can
+/// lose one of the two stains.
+fn add_stain(target: str, move stain: Stain) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let dir = std.path.join(target, STAINS_DIR)
+    if !std.sys.Fs.exists(dir)? {
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.Fs.write(std.path.join(dir, ".gitignore"), std.bytes.of_str("*\n"))?
+    }
+    let stains = read_stains(target)?.stains
+    stains.push(stain)
+    let start = if stains.len() > MAX_STAINS { stains.len() - MAX_STAINS } else { 0 }
+    let out = std.bytes.Bytes.new()
+    for i in start..stains.len() {
+        out.push_str(std.json.encode(stains[i]))
+        out.push_str("\n")
+    }
+    std.sys.Fs.write_atomic(std.path.join(target, STAINS_FILE), out.view_of())?
+}
+
+/// Record a finished seal. Returns false if it could not be recorded.
+fn remember(target: str, v: Vial) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    let now = std.sys.Clock.wall()
+    let whole = std.time.Timestamp { ns: now.ns / 1_000_000_000 * 1_000_000_000 }
+    let stain = stain_of(v, std.time.format_rfc3339(whole))
+    try {
+        add_stain(target, stain)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+        std.Malformed { .. } => false,
+    }
+}
+
+/// Turn runs, oldest first, into open and fixed spells.
+fn stain_report(log: StainLog) -> StainReport {
+    let open = Vec.new<Spell>()
+    let fixed = Vec.new<Spell>()
+    let sealed = 0u64
+    // Sources already counted for each open spell, in the same order as `open`.
+    let seen = Vec.new<Vec<str>>()
+    for s in log.stains {
+        if s.result == "passed" {
+            sealed += 1
+        }
+        let still = Vec.new<Spell>()
+        let still_seen = Vec.new<Vec<str>>()
+        for i in 0..open.len() {
+            let spell = open[i].clone()
+            if has(s.passed, spell.check) {
+                spell.fixed = s.at.clone()
+                fixed.push(spell)
+            } else {
+                still.push(spell)
+                still_seen.push(seen[i].clone())
+            }
+        }
+        for f in s.failed {
+            let known = false
+            for i in 0..still.len() {
+                if still[i].check == f.check {
+                    known = true
+                    still[i].times += 1
+                    still[i].last = s.at.clone()
+                    still[i].output = f.output.clone()
+                    if !has(still_seen[i], s.source) {
+                        still_seen[i].push(s.source.clone())
+                        still[i].versions += 1
+                    }
+                }
+            }
+            if !known {
+                still.push(Spell {
+                    check: f.check.clone(),
+                    times: 1,
+                    versions: 1,
+                    first: s.at.clone(),
+                    last: s.at.clone(),
+                    fixed: "",
+                    output: f.output.clone(),
+                })
+                still_seen.push([s.source.clone()].to_vec())
+            }
+        }
+        open = still
+        seen = still_seen
+    }
+    StainReport { runs: log.stains.len(), sealed: sealed, open: open, fixed: fixed, unreadable: log.unreadable }
+}
+
+fn count(n: u64, one: str) -> str {
+    if n == 1 { "1 ${one}" } else { "${n} ${one}s" }
+}
+
+fn describe(r: StainReport) -> str {
+    if r.runs == 0 && r.unreadable == 0 {
+        return "no stains yet: run tears seal first\n"
+    }
+    let out = "${count(r.runs, "run")}, ${r.sealed} sealed\n"
+    if r.unreadable > 0 {
+        out = "${out}${count(r.unreadable, "line")} could not be read\n"
+    }
+    if !r.open.is_empty() {
+        out = "${out}\nstill failing:\n"
+    }
+    for s in r.open {
+        out = "${out}  ${s.check}: ${count(s.times, "time")} across ${count(s.versions, "version")} of the code, since ${s.first}\n"
+        for line in s.output.lines() {
+            out = "${out}    | ${line}\n"
+        }
+    }
+    if !r.fixed.is_empty() {
+        out = "${out}\nfixed:\n"
+    }
+    for s in r.fixed {
+        out = "${out}  ${s.check}: failed ${count(s.times, "time")} from ${s.first}, fixed ${s.fixed}\n"
+    }
+    out
+}
+
+/// Print the package's history, as text or as one JSON object. Always exits 0 for a
+/// package: old failures are not a verdict on the current code.
+fn cmd_stains(target: str, json: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    if !has_package(target) {
+        emit("not a Blood package: ${target}\n")?
+        return 1
+    }
+    let report = stain_report(read_stains(target)?)
+    emit(if json { "${std.json.encode(report)}\n" } else { describe(report) })?
+    0
+}

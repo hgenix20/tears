@@ -1,0 +1,112 @@
+namespace tears
+
+test "stains: a failure and its fix are remembered across seals" {
+    provide { std.sys.Host } {
+        provide { std.sys.Stdio.Null } {
+            let root = std.test.TempDir.with_prefix("tears-stains")?.keep()
+            let dir = std.path.join(root, "fx")
+            let out = std.path.join(root, "out.json")
+            write_fixture(dir)?
+            put(dir, "main.blood", FIXTURE_MAIN.replace("a + b", "a + b + 1"))?
+            assert cmd_seal(dir, out)? == 1
+            put(dir, "main.blood", FIXTURE_MAIN)?
+            assert cmd_seal(dir, out)? == 0
+            // Remembering must not disturb the seal it remembers.
+            assert cmd_verify(out, Option.None)? == 0
+            assert read_text(std.path.join(dir, ".tears/.gitignore"))? == "*\n"
+            let log = read_text(std.path.join(dir, ".tears/stains.jsonl"))?
+            assert log.contains("assert failed")
+            assert dispatch(["stains", dir].to_vec())? == 0
+            std.sys.Fs.remove_tree(root)?
+        }
+    }
+}
+
+fn stain(move at: str, move source: str, move passed: Vec<str>, move failed: Vec<str>) -> Stain {
+    let f = Vec.new<Failure>()
+    for c in failed {
+        f.push(Failure { check: c.clone(), output: "${c} at ${at}" })
+    }
+    Stain { at: at, source: source, result: if f.is_empty() { "passed" } else { "failed" }, passed: passed, failed: f }
+}
+
+fn report_of(move stains: Vec<Stain>) -> StainReport {
+    stain_report(StainLog { stains: stains, unreadable: 0 })
+}
+
+test "stains: repeated failures form one spell until fixed" {
+    let r = report_of([
+        stain("1", "a", ["lint"].to_vec(), ["test"].to_vec()),
+        stain("2", "a", ["lint"].to_vec(), ["test"].to_vec()),
+        stain("3", "b", ["lint"].to_vec(), ["test"].to_vec()),
+        stain("4", "c", ["lint", "test"].to_vec(), Vec.new<str>()),
+    ].to_vec())
+    assert r.runs == 4
+    assert r.sealed == 1
+    assert r.open.is_empty()
+    assert r.fixed == [Spell { check: "test", times: 3, versions: 2, first: "1", last: "3", fixed: "4", output: "test at 3" }].to_vec()
+}
+
+test "stains: a check that did not run is not fixed" {
+    let r = report_of([
+        stain("1", "a", ["test"].to_vec(), ["crocodile tears"].to_vec()),
+        stain("2", "b", Vec.new<str>(), ["test"].to_vec()),
+    ].to_vec())
+    assert r.fixed.is_empty()
+    assert r.open.len() == 2
+}
+
+test "stains: a failure that comes back is a new spell" {
+    let r = report_of([
+        stain("1", "a", Vec.new<str>(), ["test"].to_vec()),
+        stain("2", "b", ["test"].to_vec(), Vec.new<str>()),
+        stain("3", "a", Vec.new<str>(), ["test"].to_vec()),
+    ].to_vec())
+    assert r.fixed.len() == 1
+    assert r.open.len() == 1
+    assert r.open[0].first == "3"
+}
+
+test "stains: an unmapped oath requirement is recorded by name" {
+    let v = sealed_vial(true, 0)?
+    v.missing.push("adds")
+    let s = stain_of(v, "1")
+    assert s.passed == ["check"].to_vec()
+    assert s.failed == [Failure { check: "oath", output: "no test named:\nadds" }].to_vec()
+}
+
+test "stains: a damaged line is counted and the rest kept" {
+    let good = std.json.encode(stain("1", "a", ["test"].to_vec(), Vec.new<str>()))
+    let log = parse_stains("${good}\n{ nope\n\n${good}\n")
+    assert log.stains.len() == 2
+    assert log.unreadable == 1
+}
+
+test "stains: old runs drop off and a removed gitignore stays removed" {
+    provide { std.sys.MemFs } {
+        for i in 0..MAX_STAINS + 3 {
+            add_stain("/p", stain("${i}", "a", ["test"].to_vec(), Vec.new<str>()))?
+            if i == 0 {
+                std.sys.Fs.remove("/p/.tears/.gitignore")?
+            }
+        }
+        let stains = read_stains("/p")?.stains
+        assert stains.len() == MAX_STAINS
+        assert stains[0].at == "3"
+        assert !std.sys.Fs.exists("/p/.tears/.gitignore")?
+    }
+}
+
+test "stains: long output is cut between characters" {
+    assert shorten("abc", 3) == "abc"
+    assert shorten("abcd", 3) == "abc\n[shortened]"
+    assert shorten("a\u{e9}b", 2) == "a\n[shortened]"
+}
+
+test "stains: the summary names open and fixed failures" {
+    let r = report_of([
+        stain("1", "a", Vec.new<str>(), ["lint", "test"].to_vec()),
+        stain("2", "b", ["lint"].to_vec(), ["test"].to_vec()),
+    ].to_vec())
+    assert describe(r) == "2 runs, 0 sealed\n\nstill failing:\n  test: 2 times across 2 versions of the code, since 1\n    | test at 2\n\nfixed:\n  lint: failed 1 time from 1, fixed 2\n"
+}

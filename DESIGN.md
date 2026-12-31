@@ -22,6 +22,7 @@ Blood makes claims about the program. Tears makes claims about the act of buildi
 | --- | --- | --- |
 | Oath first | done | seal blocks without a usable oath, and every requirement needs a test with exactly its name; assumption ledger recorded in the vial. Each such test must fail an assertion for at least one edit to the code, so an emptied test is blocked |
 | Evidence-sealed done | done | seal runs check/lint/test (+ solver invariants); result is only "passed" when all pass |
+| Failures are remembered | done | each seal adds a stain; `stains` groups repeated failures and names the run that fixed them. Stains are editable history and never affect a result |
 | Limits are enforced | partial | capability policy (no `.Net`); budgets not yet modelled as constraints |
 | Blocked becomes one question | partial | seal names unmapped requirements; not yet a full question loop |
 | Vials replay and verify | done | `verify` re-derives result and hash from vial contents and recomputes the source digest. The hash has no key, so it detects mistakes, not a deliberate forger. Code outside the target is not covered |

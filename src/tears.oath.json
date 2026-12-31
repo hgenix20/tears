@@ -12,6 +12,8 @@
     { "id": "evidence-tied-to-source", "test": "source_problem reports edited and absent source" },
     { "id": "vial-consistent", "test": "replay rejects a tampered step flag" },
     { "id": "overlap-serialized", "test": "overlapping obligations share a worker" },
+    { "id": "failures-remembered", "test": "stains: repeated failures form one spell until fixed" },
+    { "id": "skipped-is-not-fixed", "test": "stains: a check that did not run is not fixed" },
     { "id": "tests-not-edited", "test": "test blocks are left alone" }
   ]
 }
