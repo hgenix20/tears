@@ -1,0 +1,73 @@
+namespace task
+
+struct Version {
+    nums: Vec<u64>,
+    tag: str,
+}
+
+fn number(text: str) -> Option<u64> {
+    if text.is_empty() {
+        return .None
+    }
+    let n = 0u64
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b < '0' || b > '9' {
+            return .None
+        }
+        let d = (b - '0').to_u64()
+        if n > (std.u64.MAX - d) / 10 {
+            return .None
+        }
+        n = n * 10 + d
+    }
+    .Some(n)
+}
+
+fn parse(v: str) -> Option<Version> {
+    let dash = v.len()
+    for i in 0..v.len() {
+        if v.byte(i) == '-' {
+            dash = i
+            break
+        }
+    }
+    let tag = ""
+    if dash < v.len() {
+        tag = v[dash + 1..v.len()].clone()
+        if tag.is_empty() {
+            return .None
+        }
+    }
+    let nums = [0u64, 0u64, 0u64].to_vec()
+    let i = 0u64
+    let core = v[0..dash].clone()
+    for part in core.split(".") {
+        if i > 2 {
+            return .None
+        }
+        match number(part) {
+            .Some { value: n } => nums[i] = n,
+            .None => return .None,
+        }
+        i += 1
+    }
+    .Some(Version { nums: nums, tag: tag })
+}
+
+pub fn older(a: str, b: str) -> Option<bool> {
+    let .Some(x) = parse(a) else { return .None }
+    let .Some(y) = parse(b) else { return .None }
+    for i in 0u64..3 {
+        if x.nums[i] != y.nums[i] {
+            return .Some(x.nums[i] < y.nums[i])
+        }
+    }
+    if x.tag.is_empty() || y.tag.is_empty() {
+        if x.tag.is_empty() {
+            return .Some(false)
+        }
+        return .Some(!x.tag.is_empty())
+    }
+    .Some(x.tag < y.tag)
+}

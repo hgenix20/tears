@@ -1,0 +1,114 @@
+namespace task
+
+/// One pattern element. `?` is a negated set with nothing in it.
+struct Tok {
+    star: bool,
+    neg: bool,
+    ranges: Vec<(u8, u8)>,
+}
+
+fn literal(c: u8) -> Tok {
+    Tok { star: false, neg: false, ranges: [(c, c)].to_vec() }
+}
+
+fn parse(p: str) -> Option<Vec<Tok>> {
+    let out = Vec.new<Tok>()
+    let i = 0u64
+    while i < p.len() {
+        let c = p.byte(i)
+        i += 1
+        if c == '*' || c == '?' {
+            out.push(Tok { star: c == '*', neg: true, ranges: Vec.new<(u8, u8)>() })
+        } else if c == '\\' {
+            if i == p.len() {
+                return .None // trailing
+            }
+            out.push(literal(p.byte(i)))
+            i += 1
+        } else if c == '[' {
+            let .Some(t) = parse_set(p, mut i) else { return .None }
+            out.push(t)
+        } else {
+            out.push(literal(c))
+        }
+    }
+    .Some(out)
+}
+
+fn parse_set(p: str, mut i: u64) -> Option<Tok> {
+    let neg = i < p.len() && p.byte(i) == '!'
+    if neg {
+        i += 1
+    }
+    let items = Vec.new<(u8, bool)>()
+    while i < p.len() && p.byte(i) != ']' {
+        if p.byte(i) == '\\' {
+            i += 1
+            if i == p.len() {
+                return .None
+            }
+            items.push((p.byte(i), true))
+        } else {
+            items.push((p.byte(i), false))
+        }
+        i += 1
+    }
+    if i == p.len() || items.is_empty() {
+        return .None
+    }
+    i += 1
+    let ranges = Vec.new<(u8, u8)>()
+    let k = 0u64
+    while k < items.len() {
+        if k + 2 < items.len() && items[k + 1].0 == '-' && !items[k + 1].1 {
+            if items[k].0 > items[k + 2].0 {
+                return .None
+            }
+            ranges.push((items[k].0, items[k + 2].0))
+            k += 3
+        } else {
+            ranges.push((items[k].0, items[k].0))
+            k += 1
+        }
+    }
+    .Some(Tok { star: false, neg: neg, ranges: ranges })
+}
+
+fn accepts(t: Tok, c: u8) -> bool {
+    let hit = false
+    for r in t.ranges {
+        if r.0 <= c && c <= r.1 {
+            hit = true
+        }
+    }
+    hit != t.neg
+}
+
+pub fn glob(pattern: str, text: str) -> Option<bool> {
+    let .Some(toks) = parse(pattern) else { return .None }
+    let i = 0u64
+    let j = 0u64
+    let starred = false
+    let bi = 0u64
+    let bj = 0u64
+    while true {
+        if i < toks.len() && toks[i].star {
+            i += 1
+            starred = true
+            bi = i
+            bj = j // star
+        } else if i < toks.len() && j < text.len() && accepts(toks[i], text.byte(j)) {
+            i += 1
+            j += 1
+        } else if i == toks.len() && j == text.len() {
+            return .Some(true)
+        } else if starred && bj < text.len() {
+            bj += 1
+            i = bi
+            j = bj
+        } else {
+            break
+        }
+    }
+    .Some(false)
+}

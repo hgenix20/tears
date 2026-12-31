@@ -1,0 +1,148 @@
+namespace task
+
+/// Next character after any spaces, or 0 at the end.
+fn peek(s: str, mut i: u64) -> u8 {
+    while i < s.len() && s.byte(i) == ' ' {
+        i += 1
+    }
+    if i < s.len() { s.byte(i) } else { 0 }
+}
+
+fn add(a: i64, b: i64) -> Option<i64> {
+    if (b > 0 && a > std.i64.MAX - b) || (b < 0 && a < std.i64.MIN - b) {
+        return .None // sum
+    }
+    .Some(a + b)
+}
+
+fn negate(a: i64) -> Option<i64> {
+    if a == std.i64.MIN { .None } else { .Some(-a) }
+}
+
+fn sub(a: i64, b: i64) -> Option<i64> {
+    if (b < 0 && a > std.i64.MAX + b) || (b > 0 && a < std.i64.MIN + b) {
+        return .None
+    }
+    .Some(a - b)
+}
+
+fn mul(a: i64, b: i64) -> Option<i64> {
+    if a == 0 || b == 0 {
+        return .Some(0)
+    }
+    if (a == -1 && b == std.i64.MIN) || (b == -1 && a == std.i64.MIN) {
+        return .None
+    }
+    let fits = if a > 0 && b > 0 {
+        a <= std.i64.MAX / b
+    } else if a < 0 && b < 0 {
+        a >= std.i64.MAX / b
+    } else if a < 0 {
+        a >= std.i64.MIN / b
+    } else {
+        b >= std.i64.MIN / a
+    }
+    if fits { .Some(a * b) } else { .None }
+}
+
+fn div(a: i64, b: i64) -> Option<i64> {
+    if b == 0 || (a == std.i64.MIN && b == -1) {
+        return .None
+    }
+    let q = a / b // toward zero
+    .Some(q)
+}
+
+fn sum(s: str, mut i: u64) -> Option<i64> {
+    let .Some(a) = product(s, mut i) else { return .None }
+    while true {
+        let op = peek(s, mut i)
+        if op != '+' && op != '-' {
+            break
+        }
+        i += 1
+        let .Some(b) = product(s, mut i) else { return .None }
+        let .Some(r) = if op == '+' { add(a, b) } else { sub(a, b) } else { return .None }
+        a = r
+    }
+    .Some(a)
+}
+
+fn product(s: str, mut i: u64) -> Option<i64> {
+    let .Some(a) = unary(s, mut i) else { return .None }
+    while true {
+        let op = peek(s, mut i)
+        if op != '*' && op != '/' {
+            break
+        }
+        i += 1
+        let .Some(b) = unary(s, mut i) else { return .None }
+        let .Some(r) = if op == '*' { mul(a, b) } else { div(a, b) } else { return .None }
+        a = r
+    }
+    .Some(a)
+}
+
+fn unary(s: str, mut i: u64) -> Option<i64> {
+    if peek(s, mut i) == '-' {
+        i += 1
+        let .Some(v) = unary(s, mut i) else { return .None }
+        return negate(v)
+    }
+    let .Some(base) = atom(s, mut i) else { return .None }
+    if peek(s, mut i) != '^' {
+        return .Some(base)
+    }
+    i += 1
+    let .Some(e) = unary(s, mut i) else { return .None } // power
+    if e < 0 {
+        return .None // negative
+    }
+    if base == 1 || e == 0 {
+        return .Some(1)
+    }
+    if base == 0 {
+        return .Some(0)
+    }
+    if base == -1 {
+        return .Some(if e % 2 == 0 { 1 } else { -1 })
+    }
+    let r = 1i64
+    for _ in 0..e {
+        let .Some(next) = mul(r, base) else { return .None }
+        r = next
+    }
+    .Some(r)
+}
+
+fn atom(s: str, mut i: u64) -> Option<i64> {
+    if peek(s, mut i) == '(' {
+        i += 1
+        let .Some(v) = sum(s, mut i) else { return .None }
+        if peek(s, mut i) != ')' {
+            return .None
+        }
+        i += 1
+        return .Some(v)
+    }
+    let start = i
+    let n = 0i64
+    while i < s.len() && s.byte(i) >= '0' && s.byte(i) <= '9' {
+        let d = (s.byte(i) - '0').to_i64()
+        if n > (std.i64.MAX - d) / 10 {
+            return .None
+        }
+        n = n * 10 + d
+        i += 1
+    }
+    if i == start { .None } else { .Some(n) }
+}
+
+pub fn calc(text: str) -> Option<i64> {
+    let i = 0u64
+    let .Some(v) = sum(text, mut i) else { return .None }
+    if peek(text, mut i) != 0 {
+        return .None
+    }
+    .Some(v)
+}

@@ -1,0 +1,5 @@
+#!/bin/bash
+# The same agent in every setup. Its usage report goes to /out/agent.jsonl.
+claude -p "$1" --model "$MODEL" --output-format json --permission-mode acceptEdits \
+  --allowedTools Bash Edit Write Read --disallowedTools WebFetch WebSearch --max-budget-usd 0.75 >> /out/agent.jsonl
+code=$?; echo >> /out/agent.jsonl; exit $code

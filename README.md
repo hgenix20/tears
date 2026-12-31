@@ -17,6 +17,8 @@ Tears": [Sweat](https://github.com/hgenix20/sweat) drives the work, Tears judges
 v0, built against Blood 0.0.28. Blood is pre-alpha; every vial records the toolchain
 version. See `DESIGN.md` for what is done and what is not.
 
+What it adds, what it costs and what is still missing: [REPORT.md](REPORT.md).
+
 ## Quick start
 
 Tears is built and tested with Blood 0.0.28 on Linux x86-64. Blood changes quickly, so use
