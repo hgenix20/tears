@@ -9,44 +9,60 @@ fn ob(move id: str, move syms: Vec<str>) -> Obl {
     Obl { id: id, touched: syms }
 }
 
-test "greedy and search agree an instance is impossible with one worker" {
+fn abc_overlap() -> Vec<Obl> {
     let o = Vec.new<Obl>()
     o.push(ob("A", ["x"].to_vec()))
-    o.push(ob("B", ["x"].to_vec()))
-    assert greedy_schedule(o, 1) == Option.None
-    assert search_schedule(o, 1) == Option.None
+    o.push(ob("B", ["y"].to_vec()))
+    o.push(ob("C", ["x"].to_vec()))
+    o
 }
 
-test "two workers make it possible and valid" {
-    let o = Vec.new<Obl>()
-    o.push(ob("A", ["x"].to_vec()))
-    o.push(ob("B", ["x"].to_vec()))
-    let s = search_schedule(o, 2)
-    assert s != Option.None
-    match s {
-        .Some { value: a } => assert valid_assignment(o, a),
-        .None => assert false,
-    }
+test "overlapping obligations share a worker" {
+    let expected = [[0u64, 2u64].to_vec(), [1u64].to_vec()].to_vec()
+    assert schedule(abc_overlap(), 2) == Option.Some { value: expected }
 }
 
-test "disjoint obligations fit one worker" {
+test "one worker runs everything in order" {
+    let expected = [[0u64, 1u64, 2u64].to_vec()].to_vec()
+    assert schedule(abc_overlap(), 1) == Option.Some { value: expected }
+}
+
+test "disjoint obligations spread across workers" {
     let o = Vec.new<Obl>()
     o.push(ob("A", ["a"].to_vec()))
     o.push(ob("B", ["b"].to_vec()))
-    let g = greedy_schedule(o, 1)
-    assert g != Option.None
-    match g {
-        .Some { value: a } => assert valid_assignment(o, a),
-        .None => assert false,
-    }
+    let expected = [[0u64].to_vec(), [1u64].to_vec()].to_vec()
+    assert schedule(o, 2) == Option.Some { value: expected }
 }
 
-test "scheduler random: search and greedy stay consistent" {
-    let syms = ["a", "b", "c"]
+test "a later obligation joins two groups" {
+    let o = Vec.new<Obl>()
+    o.push(ob("A", ["x"].to_vec()))
+    o.push(ob("B", ["y"].to_vec()))
+    o.push(ob("C", ["x", "y"].to_vec()))
+    let expected = [[0u64, 1u64, 2u64].to_vec(), Vec.new<u64>()].to_vec()
+    assert schedule(o, 2) == Option.Some { value: expected }
+}
+
+test "no workers means no schedule" {
+    assert schedule(abc_overlap(), 0) == Option.None
+}
+
+test "valid_assignment rejects a shared symbol on two workers" {
+    assert !valid_assignment(abc_overlap(), [[0u64, 1u64].to_vec(), [2u64].to_vec()].to_vec())
+}
+
+test "valid_assignment rejects dropped and repeated obligations" {
+    assert !valid_assignment(abc_overlap(), [[0u64, 2u64].to_vec()].to_vec())
+    assert !valid_assignment(abc_overlap(), [[0u64, 2u64].to_vec(), [1u64, 1u64].to_vec()].to_vec())
+}
+
+test "random plans always get a valid schedule" {
+    let syms = ["a", "b", "c", "d", "e", "f"]
     let seed = 7u64
     for _i in 0..60 {
         seed = srnd(seed)
-        let n = (seed >> 33) % 4 + 3
+        let n = (seed >> 33) % 6 + 1
         let o = Vec.new<Obl>()
         for k in 0..n {
             seed = srnd(seed)
@@ -54,29 +70,18 @@ test "scheduler random: search and greedy stay consistent" {
             let t = Vec.new<str>()
             for _ in 0..ns {
                 seed = srnd(seed)
-                t.push(syms[(seed >> 33) % 3].clone())
+                t.push(syms[(seed >> 33) % 6].clone())
             }
             o.push(ob(num(k)?, t))
         }
         seed = srnd(seed)
-        let w = (seed >> 33) % 3 + 1
-        let g = greedy_schedule(o, w)
-        let s = search_schedule(o, w)
-        // If greedy places everything, the assignment is valid and search agrees.
-        match g {
-            .Some { value: ga } => {
-                assert valid_assignment(o, ga)
-                assert s != Option.None
+        let w = (seed >> 33) % 4 + 1
+        match schedule(o, w) {
+            .Some { value: a } => {
+                assert a.len() == w
+                assert valid_assignment(o, a)
             }
-            .None => (),
-        }
-        // If search finds none, greedy cannot either.
-        if s == Option.None {
-            assert g == Option.None
-        }
-        match s {
-            .Some { value: sa } => assert valid_assignment(o, sa),
-            .None => (),
+            .None => assert false,
         }
     }
 }

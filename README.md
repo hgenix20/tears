@@ -32,19 +32,19 @@ You need the Blood 0.0.28 toolchain (or the `blood-toolchain` Docker image).
 | Command | What it does |
 | --- | --- |
 | `version` | tears and blood versions |
-| `gate [target] [out]` | run blood check/lint/test (+ `tears.invariants.lp` via the solver), write a hash-sealed evidence bundle |
-| `verify [bundle]` | replay the bundle: re-derive result and hash from its contents |
-| `contract [target]` | map contract requirements to tests that actually exist |
+| `gate [target] [out]` | run blood check/lint/test (+ `tears.invariants.lp` via the solver), require a contract, write an evidence bundle with a digest of the source |
+| `verify [bundle] [target]` | re-derive the result and hash, and check the source still matches; `target` overrides the recorded path |
+| `contract [target]` | map contract requirements to tests with exactly that name |
 | `solve [file]` | run the search solver on a `.lp` file |
 | `asp [file]` | run the reference oracle on a `.lp` file |
-| `schedule [file] [workers]` | disjointly schedule obligations across workers |
+| `schedule [file] [workers]` | spread obligations across workers, keeping overlapping ones together |
 | `bench` | the D7 planner proxy benchmark (greedy vs search, in model calls) |
 
 ## The engine
 
 - `src/asp.blood`: Tears-LP parser + brute-force stable-model oracle (the correctness target).
 - `src/solver.blood`: backtracking search with propagation, differentially tested against the oracle.
-- `src/scheduler.blood`: greedy + search disjoint scheduling with a disjointness post-condition.
+- `src/scheduler.blood`: groups overlapping obligations onto one worker, with a disjointness post-condition.
 - `src/planner.blood`: the D7 benchmark.
 
 Correctness is proven by agreement (oracle vs solver on known, random, and edge-case
@@ -65,6 +65,8 @@ access is impossible by construction, enforced by Blood's capability system.
 | `DESIGN.md` | positioning, claims, scope boundaries |
 | `TEST_LIST.md` | the tests each claim must pass, with kill signals |
 | `build.sh` | check, lint, test, build |
+| `ci/regression.sh` | gate checks against a copy of the Bloom package (`BLOOM=path/to/bloom/src`) |
+| `CHANGELOG.md` | what changed in each version |
 
 ## License
 

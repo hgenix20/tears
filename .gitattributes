@@ -1,0 +1,2 @@
+# Fixed line endings: the shell scripts must run on Linux, and the gate hashes file bytes.
+* text=auto eol=lf

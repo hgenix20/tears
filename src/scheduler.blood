@@ -1,8 +1,9 @@
-/// D6 scheduler: partition coupled obligations across workers so that no two
-/// obligations sharing a symbol run on the same worker. A greedy first-fit
-/// (Tears-lite style) plus a backtracking search that can prove an instance
-/// unsatisfiable. Disjointness is the contract that keeps parallel workers from
-/// colliding; the search is the oracle the greedy is measured against.
+/// D6 scheduler: assign obligations to parallel workers so that no two workers ever
+/// touch the same symbol. Obligations that share a symbol, directly or through a chain
+/// of others, form one group; a group stays on one worker and runs there in order.
+///
+/// Every plan fits on one worker, so a schedule always exists for `workers >= 1`. There
+/// is nothing to search for and no unsatisfiable case beyond having no workers.
 namespace tears
 
 @derive(std.Json)
@@ -20,38 +21,56 @@ fn disjoint(a: Vec<str>, b: Vec<str>) -> bool {
     true
 }
 
-fn touched_of(ids: Vec<u64>, obls: Vec<Obl>) -> Vec<str> {
-    let t = Vec.new<str>()
-    for id in ids {
-        for sym in obls[id].touched {
-            if !has(t, sym) {
-                t.push(sym.clone())
+/// Label each obligation with the lowest index in its group, so equal labels mean the
+/// obligations must be serialized.
+fn conflict_groups(obls: Vec<Obl>) -> Vec<u64> {
+    let label = Vec.new<u64>()
+    for i in 0..obls.len() {
+        label.push(i)
+        for j in 0..i {
+            if label[j] != label[i] && !disjoint(obls[i].touched, obls[j].touched) {
+                let keep = if label[j] < label[i] { label[j] } else { label[i] }
+                let drop = if label[j] < label[i] { label[i] } else { label[j] }
+                for k in 0..i + 1 {
+                    if label[k] == drop {
+                        label[k] = keep
+                    }
+                }
             }
         }
     }
-    t
+    label
 }
 
-/// Greedy: place each obligation on the first worker where it is disjoint from
-/// everything already there. Returns None when first-fit cannot place one.
-pub fn greedy_schedule(obls: Vec<Obl>, workers: u64) -> Option<Vec<Vec<u64>>> {
+/// Place each group on the worker with the fewest obligations so far. Obligations keep
+/// their input order within a worker. Returns None only when there are no workers.
+pub fn schedule(obls: Vec<Obl>, workers: u64) -> Option<Vec<Vec<u64>>> {
+    if workers == 0 {
+        return Option.None
+    }
+    let label = conflict_groups(obls)
     let assign = Vec.new<Vec<u64>>()
-    for w in 0..workers {
+    for _ in 0..workers {
         assign.push(Vec.new<u64>())
     }
-    for idx in 0..obls.len() {
-        let placed = for w in 0..workers {
-            let t = touched_of(assign[w], obls)
-            if disjoint(t, obls[idx].touched) {
-                assign[w].push(idx)
-                break true
+    for g in 0..obls.len() {
+        if label[g] != g {
+            continue
+        }
+        let best = 0u64
+        for w in 1..workers {
+            if assign[w].len() < assign[best].len() {
+                best = w
             }
-        } else {
-            false
         }
-        if !placed {
-            return Option.None
+        for i in g..obls.len() {
+            if label[i] == g {
+                assign[best].push(i)
+            }
         }
+    }
+    for w in 0..workers {
+        assign[w].sort()
     }
     if !valid_assignment(obls, assign) {
         return Option.None
@@ -59,45 +78,28 @@ pub fn greedy_schedule(obls: Vec<Obl>, workers: u64) -> Option<Vec<Vec<u64>>> {
     Option.Some { value: assign }
 }
 
-fn sched_rec(obls: Vec<Obl>, workers: u64, idx: u64, move assign: Vec<Vec<u64>>) -> Option<Vec<Vec<u64>>> {
-    if idx >= obls.len() {
-        if valid_assignment(obls, assign) {
-            return Option.Some { value: assign }
-        }
-        return Option.None
-    }
-    for w in 0..workers {
-        let t = touched_of(assign[w], obls)
-        if disjoint(t, obls[idx].touched) {
-            let next = assign.clone()
-            next[w].push(idx)
-            match sched_rec(obls, workers, idx + 1, next) {
-                .Some { value: a } => return Option.Some { value: a },
-                .None => (),
-            }
-        }
-    }
-    Option.None
-}
-
-/// Backtracking: finds an assignment if one exists, and exhausts the space so a
-/// failure is a proof of unsatisfiability.
-pub fn search_schedule(obls: Vec<Obl>, workers: u64) -> Option<Vec<Vec<u64>>> {
-    let assign = Vec.new<Vec<u64>>()
-    for w in 0..workers {
-        assign.push(Vec.new<u64>())
-    }
-    sched_rec(obls, workers, 0, assign)
-}
-
-/// True when no two obligations on the same worker share a symbol.
+/// True when every obligation is placed exactly once and no symbol is touched by two
+/// different workers.
 fn valid_assignment(obls: Vec<Obl>, assign: Vec<Vec<u64>>) -> bool {
-    for w in assign {
-        for i in 0..w.len() {
-            for j in i + 1..w.len() {
-                if !disjoint(obls[w[i]].touched, obls[w[j]].touched) {
-                    return false
-                }
+    let owner = Vec.new<u64>()
+    for _ in 0..obls.len() {
+        owner.push(assign.len())
+    }
+    for w in 0..assign.len() {
+        for i in assign[w] {
+            if i >= obls.len() || owner[i] != assign.len() {
+                return false
+            }
+            owner[i] = w
+        }
+    }
+    for i in 0..obls.len() {
+        if owner[i] == assign.len() {
+            return false
+        }
+        for j in 0..i {
+            if owner[i] != owner[j] && !disjoint(obls[i].touched, obls[j].touched) {
+                return false
             }
         }
     }

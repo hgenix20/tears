@@ -25,12 +25,12 @@ Sweat remains the unbuilt builder.
 
 | Claim | Status | How it is held |
 | --- | --- | --- |
-| Contract first | done | gate enforces every requirement maps to a real test; assumption ledger recorded in the bundle |
+| Contract first | done | gate blocks without a usable contract, and every requirement needs a test with exactly its name; assumption ledger recorded in the bundle. Whether that test checks anything is not measured: an emptied test still counts |
 | Evidence-gated done | done | gate runs check/lint/test (+ solver invariants); result is only "passed" when all pass |
 | Limits are enforced | partial | capability policy (no `.Net`); budgets not yet modelled as constraints |
 | Blocked becomes one question | partial | gate names unmapped requirements; not yet a full question loop |
-| Proof bundles replay and verify | done | `verify` re-derives result and hash from bundle contents |
-| Parallel by contract | modeled | scheduler partitions obligations disjointly; real worktrees not yet spawned |
+| Proof bundles replay and verify | done | `verify` re-derives result and hash from bundle contents and recomputes the source digest. The hash has no key, so it detects mistakes, not a deliberate forger. Code outside the target is not covered |
+| Parallel by contract | modeled | scheduler keeps overlapping obligations on one worker; real worktrees not yet spawned |
 
 ## Engine
 
@@ -38,8 +38,8 @@ Sweat remains the unbuilt builder.
   stable models). The oracle is the correctness target.
 - `solver.blood`: a backtracking search with sound propagation, differentially tested
   against the oracle on known, random (3-atom and 5-atom), and edge-case programs.
-- `scheduler.blood`: greedy first-fit plus backtracking search for disjoint obligation
-  scheduling, with a disjointness post-condition.
+- `scheduler.blood`: groups obligations that share a symbol and keeps each group on one
+  worker, with a disjointness post-condition.
 - `planner.blood`: the D7 proxy benchmark (greedy vs search, in model calls).
 
 ## Roadmap, completed
