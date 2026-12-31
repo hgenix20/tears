@@ -5,7 +5,7 @@
 /// tests). No network: the package grants no `.Net` capability.
 namespace tears
 
-pub const VERSION: str = "0.0.13"
+pub const VERSION: str = "0.0.14"
 pub const OATH_FILE: str = "tears.oath.json"
 
 // ── data ─────────────────────────────────────────────────────────────────────

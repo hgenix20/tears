@@ -78,6 +78,11 @@ test "rust: test code is left alone and its lines are known" {
     assert scan(src, 0, true).tests == [(2u64, 3u64), (4u64, 9u64)].to_vec()
 }
 
+test "rust: checked arithmetic is edited like the operators" {
+    assert edited("a.checked_add(b)?.checked_mul(c)", 0, true) == "a.checked_sub(b)?.checked_div(c)"
+    assert mutated("a.checked_add(b)", 0) == "a.checked_add(b)"
+}
+
 test "rust: only statements that end in a semicolon are deleted" {
     assert edited("fn f() {\n    v.push(1);\n    g()?;\n    return 1;\n    h(2)\n}", 5, true) == "fn f() {\n    \n    \n    \n    h(2)\n}"
 }

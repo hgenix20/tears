@@ -43,6 +43,15 @@ fn swaps() -> Vec<Swap> {
     v
 }
 
+/// Rust code guards against overflow with methods, which need the same edits as `+` and `*`.
+fn method_swaps() -> Vec<Swap> {
+    let v = Vec.new<Swap>()
+    for p in [("add", "sub"), ("sub", "add"), ("mul", "div"), ("div", "mul")] {
+        v.push(Swap { old: ".checked_${p.0}(", new: ".checked_${p.1}(", kind: 0 })
+    }
+    v
+}
+
 fn at(src: str, i: u64, pat: str) -> bool {
     if i + pat.len() > src.len() {
         return false
@@ -251,6 +260,7 @@ pub fn scan(src: str, file: u64, rust: bool) -> Scan {
     let test_depth = 0u64
     let out = Vec.new<Site>()
     let table = swaps()
+    let methods = if rust { method_swaps() } else { Vec.new<Swap>() }
     let line = 1u64
     let depth = 0u64
     let in_test = false
@@ -334,8 +344,8 @@ pub fn scan(src: str, file: u64, rust: bool) -> Scan {
             tests.push((test_line, line))
         }
         if !in_test {
-            if b == ' ' {
-                for s in table {
+            if b == ' ' || b == '.' {
+                for s in if b == ' ' { table } else { methods } {
                     if at(src, i, s.old) {
                         out.push(Site { file: file, line: line, start: i, len: s.old.len(), text: s.new.clone(), kind: s.kind })
                     }

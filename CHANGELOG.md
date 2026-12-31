@@ -3,6 +3,11 @@
 Each fix bumps the patch version in `src/package.blood` and `VERSION` in `src/main.blood`.
 A test fails if the two disagree.
 
+## 0.0.14
+
+- In Rust, the check for crocodile tears also edits `checked_add`, `checked_sub`,
+  `checked_mul` and `checked_div`. Good overflow tests used to be blocked.
+
 ## 0.0.13
 
 - Tears seals Rust packages, using cargo and clippy. See "Rust packages" in the README.
