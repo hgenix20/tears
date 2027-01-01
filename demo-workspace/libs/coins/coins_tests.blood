@@ -1,0 +1,11 @@
+namespace coins
+
+test "whole coins stay the same" {
+    assert up(200) == 200
+    assert up(201) == 300
+}
+
+test "text that is no number reads as zero" {
+    assert read("7") == 7
+    assert read("x") == 0
+}

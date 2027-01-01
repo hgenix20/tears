@@ -65,6 +65,8 @@ Agents found problems in Tears that my own tests had missed:
 - An agent that can edit the oath can weaken it. [Sweat](https://github.com/hgenix20/sweat) stops
   that, and so does reviewing changes to `tears.oath.json`.
 - It checks what the tests cover. If the oath leaves something out, Tears won't notice.
-- One package at a time. No workspaces, and no path dependencies outside the package.
+- Blood workspaces work since 0.0.16. Cargo workspaces don't, and neither do path dependencies outside
+  the sealed folder.
+- Every edit recompiles the whole workspace, so a large one is slow to seal.
 - Linux only so far. In Rust you need clippy, and dependencies already downloaded.
 - I have only measured tiny jobs with one small model.

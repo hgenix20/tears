@@ -5,8 +5,11 @@
 /// tests). No network: the package grants no `.Net` capability.
 namespace tears
 
-pub const VERSION: str = "0.0.15"
+pub const VERSION: str = "0.0.16"
 pub const OATH_FILE: str = "tears.oath.json"
+const WORKSPACE_FILE: str = "workspace.blood"
+/// Folders looked at above a package when searching for its workspace.
+const MAX_WORKSPACE_DEPTH: u64 = 8
 
 // ── data ─────────────────────────────────────────────────────────────────────
 
@@ -46,6 +49,9 @@ pub struct Requirement {
 @derive(std.Json)
 pub struct Oath {
     pub assumptions: Vec<str>,
+    /// In a workspace, the folders of the packages this oath is about. Lint and the code
+    /// edits stay inside them. Left out, they cover every package.
+    pub packages: Option<Vec<str>>,
     pub requirements: Vec<Requirement>,
 }
 
@@ -198,7 +204,61 @@ fn has_file(dir: str, name: str) -> bool needs { std.sys.Fs } {
 
 /// Whether to use cargo. A folder with both kinds of package is treated as Blood.
 fn is_rust(dir: str) -> bool needs { std.sys.Fs } {
-    has_file(dir, "Cargo.toml") && !has_file(dir, "package.blood")
+    has_file(dir, "Cargo.toml") && !has_file(dir, "package.blood") && !is_workspace(dir)
+}
+
+fn is_workspace(dir: str) -> bool needs { std.sys.Fs } {
+    has_file(dir, WORKSPACE_FILE)
+}
+
+/// Whether a folder above `dir` holds a workspace. Blood then runs every command on that
+/// whole workspace, so a seal of `dir` alone cannot match its tests.
+fn inside_workspace(dir: str) -> bool needs { std.sys.Fs } {
+    if is_workspace(dir) {
+        return false
+    }
+    let up = dir.clone()
+    for _ in 0..MAX_WORKSPACE_DEPTH {
+        up = std.path.join(up, "..")
+        if is_workspace(up) {
+            return true
+        }
+    }
+    false
+}
+
+/// Whether `packages` names only folders of packages inside `target`, each written the
+/// plain way: `libs/coins`, never `./libs/coins`, so paths can be compared as text.
+fn names_packages(target: str, packages: Vec<str>) -> bool needs { std.sys.Fs } {
+    if packages.is_empty() || !is_workspace(target) {
+        return false
+    }
+    for p in packages {
+        for part in p.split("/") {
+            if part.is_empty() || part == "." || part == ".." {
+                return false
+            }
+        }
+        if !has_file(target, "${p}/package.blood") {
+            return false
+        }
+    }
+    true
+}
+
+/// Whether the oath is about the file at `path`.
+fn is_covered(path: str, packages: Option<Vec<str>>) -> bool {
+    match packages {
+        .Some { value: list } => {
+            for p in list {
+                if path.starts_with("${p}/") {
+                    return true
+                }
+            }
+            false
+        }
+        .None => true,
+    }
 }
 
 /// Files that are not input to the seal: hidden paths such as `.git`, and evidence
@@ -267,10 +327,33 @@ fn source_problem(b: Vial, target: str) -> Option<str> needs { std.sys.Fs } {
     }
 }
 
+/// Lint the packages the oath is about. The step's name records which, so a vial never
+/// claims lint for code it skipped.
+fn lint_step(target: str, packages: Option<Vec<str>>) -> Step needs { std.sys.Process, std.sys.Fs } {
+    match packages {
+        .Some { value: list } => {
+            let name = "lint"
+            let args = ["lint"].to_vec()
+            for p in list {
+                name = "${name} ${p}"
+                args.push(p.clone())
+            }
+            run_named(name, "blood", args, target)
+        },
+        .None => run_step("lint", target),
+    }
+}
+
 fn run_step(move name: str, target: str) -> Step needs { std.sys.Process, std.sys.Fs } {
     let rust = is_rust(target)
     let program = if rust { "cargo" } else { "blood" }
-    let r = run(program, if rust { cargo_step(name) } else { [name.clone()].to_vec() }, target)
+    let args = if rust { cargo_step(name) } else { [name.clone()].to_vec() }
+    run_named(name, program, args, target)
+}
+
+/// Run one command and record it as the step `name`.
+fn run_named(move name: str, program: str, args: Vec<str>, target: str) -> Step needs { std.sys.Process } {
+    let r = run(program, args, target)
     match r {
         .Some { value: (code, out, err) } => Step { name: name, exit: code, passed: code == 0, stdout: out, stderr: err },
         .None => Step { name: name, exit: 255, passed: false, stdout: "", stderr: "${program} failed to run" },
@@ -286,7 +369,7 @@ struct LoadedOath {
 fn no_oath(move status: str) -> LoadedOath {
     LoadedOath {
         status: status,
-        oath: Oath { assumptions: Vec.new<str>(), requirements: Vec.new<Requirement>() },
+        oath: Oath { assumptions: Vec.new<str>(), packages: Option.None, requirements: Vec.new<Requirement>() },
     }
 }
 
@@ -311,7 +394,14 @@ fn parse_oath(text: str) -> LoadedOath {
 fn load_oath(target: str) -> LoadedOath needs { std.sys.Fs } {
     let path = std.path.join(target, OATH_FILE)
     match read_optional(path) {
-        .Some { value: t } => parse_oath(t),
+        .Some { value: t } => {
+            let loaded = parse_oath(t)
+            let usable = match loaded.oath.packages {
+                .Some { value: list } => names_packages(target, list),
+                .None => true,
+            }
+            if usable { loaded } else { no_oath("invalid") }
+        }
         .None => {
             let exists = try { std.sys.Fs.exists(path)? } catch {
                 std.sys.IoError { .. } => true,
@@ -404,8 +494,16 @@ fn missing_tests(c: Oath, names: Vec<str>) -> Vec<str> {
     m
 }
 
+/// What to do when tests are missing because `target` is one package of a workspace.
+fn workspace_hint(target: str) -> str needs { std.sys.Fs } {
+    if !inside_workspace(target) {
+        return ""
+    }
+    "This folder is inside a Blood workspace. Seal the folder that holds ${WORKSPACE_FILE}, put ${OATH_FILE} there, and name this package under \"packages\" in it.\n"
+}
+
 fn has_package(dir: str) -> bool needs { std.sys.Fs } {
-    has_file(dir, "package.blood") || has_file(dir, "Cargo.toml")
+    has_file(dir, "package.blood") || has_file(dir, "Cargo.toml") || is_workspace(dir)
 }
 
 // ── commands ─────────────────────────────────────────────────────────────────
@@ -529,7 +627,7 @@ fn is_code(path: str, rust: bool) -> bool {
     if rust {
         return path.ends_with(".rs") && path != "build.rs" && !is_rust_test_file(path)
     }
-    path.ends_with(".blood") && !path.ends_with("_tests.blood") && !path.ends_with("package.blood")
+    path.ends_with(".blood") && !path.ends_with("_tests.blood") && !path.ends_with("package.blood") && path != WORKSPACE_FILE
 }
 
 /// Edit the code under `dir`, a scratch copy, until every test in `names` has failed an
@@ -538,13 +636,13 @@ fn is_code(path: str, rust: bool) -> bool {
 /// Edits of one kind are tried all at once, which settles most tests in a few runs, then
 /// in halves. Edits on lines the compiler rejects are dropped and the rest retried
 /// at once.
-fn unnoticing(dir: str, files: Vec<str>, names: Vec<str>) -> Vec<str> needs { std.sys.Process, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+fn unnoticing(dir: str, files: Vec<str>, names: Vec<str>, packages: Option<Vec<str>>) -> Vec<str> needs { std.sys.Process, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let sources = Vec.new<str>()
     let all = Vec.new<Site>()
     let rust = is_rust(dir)
     let tests = Vec.new<TestLines>()
     for i in 0..files.len() {
-        let src = if is_code(files[i], rust) { read_text(std.path.join(dir, files[i]))? } else { "" }
+        let src = if is_code(files[i], rust) && is_covered(files[i], packages) { read_text(std.path.join(dir, files[i]))? } else { "" }
         let found = scan(src, i, rust)
         for s in found.sites {
             all.push(s.clone())
@@ -608,7 +706,7 @@ fn unnoticing(dir: str, files: Vec<str>, names: Vec<str>) -> Vec<str> needs { st
 
 /// Copy the target to `dir`, confirm the required tests pass there, then look for tests
 /// that notice nothing. Returns None when the copy's tests do not pass unedited.
-fn weak_tests(target: str, dir: str, names: Vec<str>) -> Option<Vec<str>> needs { std.sys.Process, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+fn weak_tests(target: str, dir: str, names: Vec<str>, packages: Option<Vec<str>>) -> Option<Vec<str>> needs { std.sys.Process, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let files = source_files(target)?
     for rel in files {
         let to = std.path.join(dir, rel)
@@ -628,11 +726,11 @@ fn weak_tests(target: str, dir: str, names: Vec<str>) -> Option<Vec<str>> needs 
         .Some { value: (0, _, _) } => (),
         _ => return Option.None,
     }
-    Option.Some { value: unnoticing(dir, files, names)? }
+    Option.Some { value: unnoticing(dir, files, names, packages)? }
 }
 
 /// Evidence that each required test checks something: it must fail an assertion for at
-/// least one edit to the package's code. The edits are made, and the edited code is run,
+/// least one edit to the code the oath is about. The edits are made, and the edited code is run,
 /// only in a scratch copy.
 fn strength_step(target: str, c: Oath, tests: Vec<NamedTest>) -> Step needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
     let names = Vec.new<str>()
@@ -644,7 +742,7 @@ fn strength_step(target: str, c: Oath, tests: Vec<NamedTest>) -> Step needs { st
         }
     }
     let scratch = std.test.TempDir.with_prefix("tears-strength")?
-    let found: Option<Vec<str>> = try { weak_tests(target, scratch.path(), names)? } catch {
+    let found: Option<Vec<str>> = try { weak_tests(target, scratch.path(), names, c.packages)? } catch {
         std.sys.IoError { .. } => Option.None,
         std.Malformed { .. } => Option.None,
     }
@@ -663,7 +761,7 @@ fn strength_step(target: str, c: Oath, tests: Vec<NamedTest>) -> Step needs { st
 
 fn cmd_seal(target: str, out_path: str) -> u8 needs { std.sys.Process, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
     if !has_package(target) {
-        emit("not a Blood or Rust package: ")?
+        emit("not a Blood package or workspace, or a Rust package: ")?
         emit(target)?
         emit("\n")?
         return 1
@@ -675,11 +773,12 @@ fn cmd_seal(target: str, out_path: str) -> u8 needs { std.sys.Process, std.sys.S
     }
     let source = source_digest(target)?
     let toolchain = tool_version(if rust { "cargo" } else { "blood" })
+    let oath = load_oath(target)
     let check = run_step("check", target)
     emit("check: ")?
     emit(if check.passed { "passed" } else { "failed" })?
     emit("\n")?
-    let lint = run_step("lint", target)
+    let lint = lint_step(target, oath.oath.packages)
     emit("lint: ")?
     emit(if lint.passed { "passed" } else { "failed" })?
     emit("\n")?
@@ -703,7 +802,6 @@ fn cmd_seal(target: str, out_path: str) -> u8 needs { std.sys.Process, std.sys.S
         .None => (),
     }
 
-    let oath = load_oath(target)
     let tests = list_tests(target)
     let missing = missing_tests(oath.oath, bare_names(tests))
     let assumptions = oath.oath.assumptions.clone()
@@ -717,6 +815,9 @@ fn cmd_seal(target: str, out_path: str) -> u8 needs { std.sys.Process, std.sys.S
             emit(" ")?
         }
         emit("\n")?
+    }
+    if oath.status != "ok" || !missing.is_empty() {
+        emit(workspace_hint(target))?
     }
 
     // Only worth running once everything it depends on has passed.
@@ -848,6 +949,7 @@ fn cmd_oath(target: str) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdi
         emit("oath: ")?
         emit(loaded.status)?
         emit("\n")?
+        emit(workspace_hint(target))?
         return 1
     }
     let c = loaded.oath
@@ -867,6 +969,7 @@ fn cmd_oath(target: str) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdi
     } else {
         emit(num(missing.len())?)?
         emit(" requirement(s) not mapped\n")?
+        emit(workspace_hint(target))?
         1
     }
 }

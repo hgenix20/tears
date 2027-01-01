@@ -36,6 +36,7 @@ sh install.sh --version 0.0.28
 ./tears verify tears.vial.json
 ./tears oath demo               # map oath requirements to real tests
 ./tears seal demo-rust          # the same seal on a Rust package
+./tears seal demo-workspace     # two Blood packages sealed together
 ```
 
 ## Commands
@@ -84,8 +85,34 @@ required tests. A test that never fails an assertion blocks the seal.
 - Edited code is run. If the required tests touch files or start programs, so will the
   edited version, with the same capabilities. Review those before sealing.
 - A test that only crashes on broken code does not count. Assert on the result.
-- Path dependencies outside the package are not copied, so such a package is blocked.
+- Path dependencies outside the sealed folder are not copied, so such a package is blocked.
 - There are at most 64 runs. A large package may need fewer, more direct required tests.
+
+## Workspaces
+
+To seal a Blood workspace, point Tears at the folder that holds `workspace.blood` and keep
+`tears.oath.json` there. Name the packages the oath is about in `packages`:
+
+```json
+{
+  "assumptions": [],
+  "packages": ["tips"],
+  "requirements": [{ "id": "R1", "test": "a share is rounded up" }]
+}
+```
+
+| Part of the seal | What it covers |
+| --- | --- |
+| check, tests, source digest | every package, always |
+| lint, and the edits behind crocodile tears | the packages in `packages`, or all of them if you leave it out |
+
+- Write each package as its folder from the workspace, such as `tips` or `libs/coins`. A name
+  that is not a package makes the oath invalid.
+- The vial names the linted packages in its lint step, such as `lint tips`.
+- A required test can live in any package, but it has to notice broken code in a listed one.
+- Leave out only code you do not own. Its lint warnings will not be reported.
+- Edited code is compiled with the whole workspace, so a large one takes longer to seal.
+- Blood runs every command on the whole workspace, so one member cannot be sealed by itself.
 
 ## Rust packages
 
@@ -99,7 +126,7 @@ the same way. You still need Blood to build Tears, and clippy to seal.
   expected panic that never came. A panic inside the code it calls does not count.
 - Every cargo command is `--offline`. Run `cargo fetch` first if the package has
   dependencies.
-- One package at a time. Workspaces and path dependencies are not supported.
+- One package at a time. Cargo workspaces and path dependencies are not supported.
 
 ## Stains
 
@@ -126,6 +153,7 @@ have whatever capabilities the target package grants them.
 | `src/` | the Tears package (Blood) |
 | `demo/`, `demo2/` | packages exercising the seal (demo2 has a failing oath) |
 | `demo-rust/` | a Rust package that passes the seal |
+| `demo-workspace/` | a workspace of two packages, with an oath about one of them |
 | `examples/` | `.lp` programs and an obligations file |
 | `DESIGN.md` | positioning, claims, scope boundaries |
 | `TEST_LIST.md` | the tests each claim must pass, with kill signals |

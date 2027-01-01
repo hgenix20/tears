@@ -1,0 +1,9 @@
+namespace tips
+
+test "a share is rounded up" {
+    assert share(1000, 3) == 400
+}
+
+test "no people pay nothing" {
+    assert share(1000, 0) == 0
+}

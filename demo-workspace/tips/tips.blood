@@ -1,0 +1,7 @@
+namespace tips
+
+/// What each person pays, in cents, rounded up to a whole coin. Nobody pays for no people.
+pub fn share(total: u64, people: u64) -> u64 {
+    if people == 0 { return 0 }
+    coins.up(total / people)
+}

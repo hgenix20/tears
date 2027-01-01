@@ -1,0 +1,8 @@
+{
+  "assumptions": ["amounts are whole cents"],
+  "packages": ["tips"],
+  "requirements": [
+    { "id": "R1", "test": "a share is rounded up" },
+    { "id": "R2", "test": "no people pay nothing" }
+  ]
+}

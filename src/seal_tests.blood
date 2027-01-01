@@ -145,3 +145,150 @@ test "verify: edited source is rejected" {
         }
     }
 }
+
+// ── workspaces ───────────────────────────────────────────────────────────────
+
+/// Two packages: `tips`, which the oath is about, and `libs/coins`, which it uses.
+const WS: str = "Workspace { members: [\"tips\", \"libs/*\"], toolchain: \"0.0.28\" }\n"
+const WS_TIPS: str = "namespace tips\n\npub fn share(total: u64, people: u64) -> u64 { coins.up(total / people) }\n"
+const WS_TIPS_TESTS: str = "namespace tips\n\ntest \"shares\" {\n    assert share(1000, 3) == 400\n}\n"
+const WS_COINS: str = "namespace coins\n\npub fn up(c: u64) -> u64 { (c + 99) / 100 * 100 }\n"
+const WS_COINS_TESTS: str = "namespace coins\n\ntest \"rounds\" {\n    assert up(1) == 100\n}\n"
+/// Code that Blood lints as a warning.
+const WS_LINT_WARNING: str = "\npub fn read(s: str) -> u64 {\n    std.num.parse_u64(s) catch { _ => 0 }\n}\n"
+
+fn write_workspace(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.join(dir, "tips"))?
+    std.sys.Fs.make_dir_all(std.path.join(dir, "libs/coins"))?
+    put(dir, "workspace.blood", WS)?
+    put(dir, "tips/package.blood", "Package { name: \"tips\", caps: [], deps: [Dep { name: \"coins\" }] }\n")?
+    put(dir, "tips/tips.blood", WS_TIPS)?
+    put(dir, "tips/tips_tests.blood", WS_TIPS_TESTS)?
+    put(dir, "libs/coins/package.blood", "Package { name: \"coins\", caps: [] }\n")?
+    put(dir, "libs/coins/coins.blood", WS_COINS)?
+    put(dir, "libs/coins/coins_tests.blood", WS_COINS_TESTS)?
+}
+
+/// An oath for one required test. `packages` is JSON, or "" to leave the field out.
+fn workspace_oath(required: str, packages: str) -> str {
+    let field = if packages.is_empty() { "" } else { "\"packages\":${packages}," }
+    "{\"assumptions\":[],${field}\"requirements\":[{\"id\":\"R1\",\"test\":\"${required}\"}]}"
+}
+
+/// Write the workspace, replace one file, and seal it under `oath`.
+fn seal_workspace(oath: str, name: str, body: str) -> Sealed needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    provide { std.sys.Stdio.Null } {
+        let root = std.test.TempDir.with_prefix("tears-workspace")?.keep()
+        let dir = std.path.join(root, "ws")
+        write_workspace(dir)?
+        put(dir, OATH_FILE, oath)?
+        put(dir, name, body)?
+        let out = std.path.join(root, "out.json")
+        let code = cmd_seal(dir, out)?
+        let vial = std.json.decode<Vial>(read_text(out)?)?
+        std.sys.Fs.remove_tree(root)?
+        Sealed { code: code, vial: vial }
+    }
+}
+
+test "workspace: a sound one passes" {
+    provide { std.sys.Host } {
+        let g = seal_workspace(workspace_oath("shares", ""), "workspace.blood", WS)?
+        assert g.vial.result == "passed"
+        assert g.code == 0
+        assert g.vial.steps[1].name == "lint"
+    }
+}
+
+test "workspace: without packages, a lint warning anywhere blocks" {
+    provide { std.sys.Host } {
+        let g = seal_workspace(workspace_oath("shares", ""), "libs/coins/coins.blood", "${WS_COINS}${WS_LINT_WARNING}")?
+        assert g.code == 1
+        assert !g.vial.steps[1].passed
+    }
+}
+
+test "workspace: packages limits lint, and the vial says so" {
+    provide { std.sys.Host } {
+        let g = seal_workspace(workspace_oath("shares", "[\"tips\"]"), "libs/coins/coins.blood", "${WS_COINS}${WS_LINT_WARNING}")?
+        assert g.vial.result == "passed"
+        assert g.vial.steps[1].name == "lint tips"
+    }
+}
+
+test "workspace: a lint warning in a listed package blocks" {
+    provide { std.sys.Host } {
+        let g = seal_workspace(workspace_oath("shares", "[\"tips\"]"), "tips/tips.blood", "${WS_TIPS}${WS_LINT_WARNING}")?
+        assert g.code == 1
+        assert !g.vial.steps[1].passed
+    }
+}
+
+test "workspace: a failing test in an unlisted package blocks" {
+    provide { std.sys.Host } {
+        let g = seal_workspace(workspace_oath("shares", "[\"tips\"]"), "libs/coins/coins_tests.blood", WS_COINS_TESTS.replace("== 100", "== 200"))?
+        assert g.code == 1
+        assert !g.vial.steps[2].passed
+    }
+}
+
+test "workspace: a required test must notice broken code in a listed package" {
+    provide { std.sys.Host } {
+        let elsewhere = seal_workspace(workspace_oath("rounds", "[\"tips\"]"), "workspace.blood", WS)?
+        assert elsewhere.code == 1
+        assert elsewhere.vial.steps[3].stdout == "coins.rounds\n"
+        let listed = seal_workspace(workspace_oath("rounds", "[\"libs/coins\"]"), "workspace.blood", WS)?
+        assert listed.code == 0
+    }
+}
+
+test "workspace: packages that name no package make the oath invalid" {
+    provide { std.sys.Host } {
+        let root = std.test.TempDir.with_prefix("tears-packages")?.keep()
+        write_workspace(root)?
+        for good in ["[\"tips\"]", "[\"libs/coins\", \"tips\"]"] {
+            put(root, OATH_FILE, workspace_oath("shares", good))?
+            assert load_oath(root).status == "ok"
+        }
+        for bad in ["[]", "[\"\"]", "[\"nosuch\"]", "[\"tips\", \"nosuch\"]", "[\"tips/\"]", "[\"./tips\"]", "[\"libs/../tips\"]", "[\"libs\"]", "[\"--fix\"]", "[\"${root}/tips\"]"] {
+            put(root, OATH_FILE, workspace_oath("shares", bad))?
+            assert load_oath(root).status == "invalid"
+        }
+        std.sys.Fs.remove_tree(root)?
+    }
+}
+
+test "workspace: packages in the oath of a single package make it invalid" {
+    provide { std.sys.Host } {
+        let g = seal_with(OATH_FILE, workspace_oath("adds", "[\".\"]"))?
+        assert g.vial.oath == "invalid"
+        assert g.code == 1
+    }
+}
+
+test "workspace: an edit to an unlisted package is rejected by verify" {
+    provide { std.sys.Host } {
+        provide { std.sys.Stdio.Null } {
+            let root = std.test.TempDir.with_prefix("tears-ws-verify")?.keep()
+            write_workspace(root)?
+            put(root, OATH_FILE, workspace_oath("shares", "[\"tips\"]"))?
+            let out = std.path.join(root, "tears.vial.json")
+            assert cmd_seal(root, out)? == 0
+            assert cmd_verify(out, Option.None)? == 0
+            put(root, "libs/coins/coins.blood", "${WS_COINS}\n")?
+            assert cmd_verify(out, Option.None)? == 1
+            std.sys.Fs.remove_tree(root)?
+        }
+    }
+}
+
+test "workspace: a member sealed on its own is pointed to the workspace" {
+    provide { std.sys.Host } {
+        let root = std.test.TempDir.with_prefix("tears-member")?.keep()
+        write_workspace(root)?
+        assert inside_workspace(std.path.join(root, "tips"))
+        assert inside_workspace(std.path.join(root, "libs/coins"))
+        assert !inside_workspace(root)
+        std.sys.Fs.remove_tree(root)?
+    }
+}

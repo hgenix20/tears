@@ -3,6 +3,16 @@
 Each fix bumps the patch version in `src/package.blood` and `VERSION` in `src/main.blood`.
 A test fails if the two disagree.
 
+## 0.0.16
+
+- Tears seals Blood workspaces. Seal the folder that holds `workspace.blood`. The check, the
+  tests and the source digest cover every package in it.
+- An oath can name the packages it is about, in `packages`. Lint and the edits behind the
+  crocodile tears check then stay inside those packages, so a lint warning in code you only
+  use does not block the seal. The vial records which packages were linted.
+- Sealing one package of a workspace by itself never worked. Now Tears says what to do.
+- Added `demo-workspace/`.
+
 ## 0.0.15
 
 - Fewer good tests are refused as crocodile tears. The seal also deletes one-line early

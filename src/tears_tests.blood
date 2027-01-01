@@ -129,7 +129,7 @@ test "replay rejects a pass without an oath" {
 }
 
 fn one_requirement(move test_name: str) -> Oath {
-    let c = Oath { assumptions: Vec.new<str>(), requirements: Vec.new<Requirement>() }
+    let c = Oath { assumptions: Vec.new<str>(), packages: Option.None, requirements: Vec.new<Requirement>() }
     c.requirements.push(Requirement { id: "R1", test_name: test_name })
     c
 }

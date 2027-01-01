@@ -1,0 +1,3 @@
+/// Two packages sealed together. The oath is about `tips`; `libs/coins` stands in for code
+/// that came from somewhere else.
+Workspace { members: ["tips", "libs/*"], toolchain: "0.0.28" }
