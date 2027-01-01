@@ -5,7 +5,7 @@
 /// tests). No network: the package grants no `.Net` capability.
 namespace tears
 
-pub const VERSION: str = "0.0.16"
+pub const VERSION: str = "0.0.17"
 pub const OATH_FILE: str = "tears.oath.json"
 const WORKSPACE_FILE: str = "workspace.blood"
 /// Folders looked at above a package when searching for its workspace.
@@ -915,7 +915,8 @@ fn first_problem(b: Vial, target: str) -> Option<str> needs { std.sys.Fs } {
 }
 
 /// Check a vial against itself and against the source it claims to describe. `target`
-/// overrides the path recorded in the vial, for a package that has moved.
+/// overrides the path recorded in the vial, for a package that has moved. Exits 0 only for
+/// a seal that passed: a caller reads 0 as approval, even when the vial itself is intact.
 fn cmd_verify(path: str, target: Option<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
     let text = read_text(path)?
     let vial: Option<Vial> = try { Option.Some { value: std.json.decode<Vial>(text)? } } catch {
@@ -930,10 +931,12 @@ fn cmd_verify(path: str, target: Option<str>) -> u8 needs { std.sys.Fs, std.sys.
                 1
             }
             .None => {
-                emit("vial OK (")?
-                emit(b.result)?
-                emit(")\n")?
-                0
+                if b.result == "passed" {
+                    emit("vial OK (passed)\n")?
+                    return 0
+                }
+                emit("vial intact, but its seal was refused\n")?
+                1
             }
         },
         .None => {

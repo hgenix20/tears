@@ -45,7 +45,7 @@ sh install.sh --version 0.0.28
 | --- | --- |
 | `version` | tears and blood versions |
 | `seal [target] [out]` | run check, lint and test (+ `tears.invariants.lp` via the solver), require an oath whose tests notice broken code, write a vial with a digest of the source |
-| `verify [vial] [target]` | re-derive the result and hash, and check the source still matches; `target` overrides the recorded path |
+| `verify [vial] [target]` | re-derive the result and hash, and check the source still matches; `target` overrides the recorded path. Exits 0 only for a seal that passed |
 | `stains [target] [--json]` | what earlier seals found: what is still failing, how often, and what was fixed |
 | `oath [target]` | map oath requirements to tests with exactly that name |
 | `solve [file]` | run the search solver on a `.lp` file |
@@ -75,6 +75,12 @@ programs.
 | vial | the evidence file the seal writes |
 | stains | what earlier runs leave behind: the history of failures and fixes |
 | crocodile tears | required tests that look real but notice no broken code |
+
+## What the digest covers
+
+`verify` refuses a vial when a file was changed, added or removed since the seal. Two kinds of
+file are left out: vials, and anything whose name or folder starts with a dot, such as
+`.gitignore`. If the build depends on a hidden file, Tears will not notice a change to it.
 
 ## Crocodile tears
 

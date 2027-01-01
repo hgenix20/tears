@@ -292,3 +292,20 @@ test "workspace: a member sealed on its own is pointed to the workspace" {
         std.sys.Fs.remove_tree(root)?
     }
 }
+
+test "verify: an intact vial of a refused seal is not a pass" {
+    provide { std.sys.Host } {
+        provide { std.sys.Stdio.Null } {
+            let root = std.test.TempDir.with_prefix("tears-refused")?.keep()
+            let dir = std.path.join(root, "fx")
+            write_fixture(dir)?
+            put(dir, "main.blood", FIXTURE_MAIN.replace("a + b", "a + b + 1"))?
+            let out = std.path.join(dir, "tears.vial.json")
+            assert cmd_seal(dir, out)? == 1
+            let vial = std.json.decode<Vial>(read_text(out)?)?
+            assert first_problem(vial, dir) == Option.None
+            assert cmd_verify(out, Option.None)? == 1
+            std.sys.Fs.remove_tree(root)?
+        }
+    }
+}

@@ -3,6 +3,12 @@
 Each fix bumps the patch version in `src/package.blood` and `VERSION` in `src/main.blood`.
 A test fails if the two disagree.
 
+## 0.0.17
+
+- `verify` exits 1 for the vial of a refused seal, and says so. It used to print
+  `vial OK (failed)` and exit 0, which a script could take for a pass.
+- The README says that files with a name that starts with a dot are not in the digest.
+
 ## 0.0.16
 
 - Tears seals Blood workspaces. Seal the folder that holds `workspace.blood`. The check, the
